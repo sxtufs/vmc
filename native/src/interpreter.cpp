@@ -2492,6 +2492,9 @@ VmResult vmInterpret(JNIEnv *env, jobject self, VmpFile *file,
         if (handlerPc >= 0) {
             pc = handlerPc;
             handlerPc = -1;
+            if (pc >= 0 && pc < m->insns_size && (fetch16(insns, pc) & 0xff) != 0x0d) {
+                pendingThrowable = nullptr;
+            }
         } else {
             pc = next;
         }
@@ -2515,10 +2518,6 @@ VmResult vmInterpret(JNIEnv *env, jobject self, VmpFile *file,
      * interpreter frame unwinds through an exception. Restore any exception,
      * release every monitor acquired by this frame in reverse order, then
      * rethrow the original exception. */
-    if (pendingThrowable && !hasPendingException(env)) {
-        env->Throw((jthrowable)pendingThrowable);
-        pendingThrowable = nullptr;
-    }
     jobject pendingOnExit = takePendingException(env);
     for (auto it = enteredMonitors.rbegin(); it != enteredMonitors.rend(); ++it) {
         env->MonitorExit(*it);
