@@ -927,7 +927,7 @@ static MethodSpec makeCatchWithoutMoveException() {
     append12(code, 0x21, 0, 1);         // 0: array-length v0, v1 (v1 is null -> NPE)
     code.push_back(op12(0x12, 0, 0));   // 1: const/4 v0, 0
     code.push_back(op12(0x0f, 0, 0));   // 2: return v0
-    code.push_back(op12(0x12, 7, 0));   // 3: const/4 v0, 7 (no move-exception)
+    code.push_back(op12(0x12, 0, 7));   // 3: const/4 v0, 7 (no move-exception)
     code.push_back(op12(0x0f, 0, 0));   // 4: return v0
     MethodSpec spec{"IL", "([I)I", code, 2, 1,
                     {"LHostOpcodeTest;", "[I",
