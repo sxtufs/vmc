@@ -929,7 +929,7 @@ static MethodSpec makeCatchWithoutMoveException() {
     code.push_back(op12(0x0f, 0, 0));   // 2: return v0
     code.push_back(op12(0x12, 7, 0));   // 3: const/4 v0, 7 (no move-exception)
     code.push_back(op12(0x0f, 0, 0));   // 4: return v0
-    MethodSpec spec{"LI", "([I)I", code, 2, 1,
+    MethodSpec spec{"IL", "([I)I", code, 2, 1,
                     {"LHostOpcodeTest;", "[I",
                      "Ljava/lang/NullPointerException;"}};
     spec.tries.push_back(TrySpec{0, 1, "Ljava/lang/NullPointerException;", 3});
