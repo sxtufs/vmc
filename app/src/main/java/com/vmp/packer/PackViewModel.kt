@@ -1,12 +1,10 @@
 package com.vmp.packer
 
-import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,12 +18,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Owns everything about a pack that must outlive the activity: the selected
- * APK, the mapping, the keystore password, the log and the running scan/pack.
- * The activity only renders this state and shows dialogs, so a rotation no
- * longer cancels an in-flight pack.
+ * Process-scoped pack state: the selected APK, the mapping, the keystore
+ * password, the log and the running scan/pack. Owning it at process level
+ * rather than activity level means configuration changes never cancel work,
+ * and [PackService] can keep the process alive while a pack runs in the
+ * background.
  */
-class PackViewModel(application: Application) : AndroidViewModel(application) {
+object PackViewModel {
 
     enum class Op { IDLE, SCANNING, PACKING }
 
@@ -50,12 +49,24 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         data class NeedsPassword(val profile: JksProfileStore.Profile) : StartResult
     }
 
-    val settings = PackSettings(
-        application.getSharedPreferences(PackSettings.FILE, Context.MODE_PRIVATE)
-    )
-    val exclusions = ExclusionStore(
-        application.getSharedPreferences(ExclusionStore.FILE, Context.MODE_PRIVATE)
-    )
+    const val MAX_MAPPING_BYTES = 64L * 1024L * 1024L
+    private const val MAX_FILE_LOG_BYTES = 2L * 1024L * 1024L
+    private const val LOG_FILE = "vmc.log"
+
+    private lateinit var appContext: Context
+
+    fun init(context: Context) {
+        if (!::appContext.isInitialized) appContext = context.applicationContext
+    }
+
+    val settings: PackSettings by lazy {
+        PackSettings(appContext.getSharedPreferences(PackSettings.FILE, Context.MODE_PRIVATE))
+    }
+    val exclusions: ExclusionStore by lazy {
+        ExclusionStore(appContext.getSharedPreferences(ExclusionStore.FILE, Context.MODE_PRIVATE))
+    }
+
+    private val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
 
     private val _op = MutableStateFlow(Op.IDLE)
     val op: StateFlow<Op> = _op.asStateFlow()
@@ -87,7 +98,7 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
     private var classMemoKey = ""
     private var classMemo: Map<String, List<Pair<String, Int>>> = emptyMap()
 
-    private fun ctx(): Context = getApplication()
+    private fun ctx(): Context = appContext
 
     // ---- input selection -------------------------------------------------
 
@@ -101,7 +112,7 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         settings.lastScanPackage = null
         resetLog()
         _input.value = Input(uri, null, -1)
-        inputJob = viewModelScope.launch {
+        inputJob = scope.launch {
             val (name, size) = queryMeta(uri)
             if (_input.value?.uri != uri) return@launch
             _input.value = Input(uri, name, size)
@@ -184,7 +195,7 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         val name = mappingDisplayName(uri)
         _mapping.value = MappingState.Loading(uri, name)
         resetClassMemo()
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val parsed = withContext(Dispatchers.IO) {
                     val bytes = ctx().contentResolver.openInputStream(uri)?.use {
@@ -229,7 +240,8 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         }
         val runMapping = readyMapping()
         _op.value = Op.SCANNING
-        work = viewModelScope.launch {
+        PackService.start(ctx())
+        work = scope.launch {
             try {
                 // The manifest resolver owns lastScanPkg; wait for it before
                 // loading persisted exclusions for this APK.
@@ -285,7 +297,8 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         val runIdentity = settings.identityTag.takeIf { it.isNotBlank() }
         val runPassword = password?.copyOf()
         _op.value = Op.PACKING
-        work = viewModelScope.launch {
+        PackService.start(ctx())
+        work = scope.launch {
             try {
                 inputJob?.join()
                 val runPackage = settings.lastScanPackage
@@ -345,7 +358,7 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
         password = value
     }
 
-    /** Seeds the password after rotation/process restore without overwriting a live one. */
+    /** Seeds the password after a recreation without overwriting a live one. */
     fun adoptPasswordIfAbsent(value: CharArray?) {
         if (password == null) password = value
     }
@@ -372,7 +385,7 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
             onFailed(IllegalStateException("The selected mapping is not ready"))
             return
         }
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val fresh = Packer.scanPackages(
                     ctx(), selected,
@@ -478,16 +491,4 @@ class PackViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun formattedCount(n: Int): String =
         java.text.DecimalFormat("#,###").format(n.toLong())
-
-    override fun onCleared() {
-        clearPassword()
-        fileLogExecutor.shutdownNow()
-        super.onCleared()
-    }
-
-    companion object {
-        const val MAX_MAPPING_BYTES = 64L * 1024L * 1024L
-        private const val MAX_FILE_LOG_BYTES = 2L * 1024L * 1024L
-        private const val LOG_FILE = "vmc.log"
-    }
 }

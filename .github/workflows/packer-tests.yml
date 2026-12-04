@@ -144,7 +144,7 @@ jobs:
       # Android-only and UI code stay out of this JVM-only compilation lane.
       - name: Compile the pure-JVM half + harness + fixture
         run: |
-          SRC=$(ls "$PSRC"/*.kt | grep -vE '/(Packer|MainActivity|PackViewModel|PackSettings|SelfTest|ApkSigner|JksProfileStore|JksReader|SecretStore|ScanCache|MaxHeightListView|PackagePreviewAdapter)\.kt$')
+          SRC=$(ls "$PSRC"/*.kt | grep -vE '/(Packer|MainActivity|PackViewModel|PackNotification|PackSettings|SelfTest|ApkSigner|JksProfileStore|JksReader|SecretStore|ScanCache|MaxHeightListView|PackagePreviewAdapter)\.kt$')
           echo "compiling:"; echo "$SRC" | sed 's/^/  /'
           kotlinc -classpath "libs/dexlib2.jar:libs/util.jar:libs/guava.jar" \
             $SRC ci/TestSubject.kt ci/FormatCheck.kt ci/FuzzCheck.kt -d classes

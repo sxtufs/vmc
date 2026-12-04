@@ -14,10 +14,10 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,7 +30,13 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private val vm: PackViewModel by viewModels()
+    private val vm: PackViewModel get() = PackViewModel
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) log("Notifications are off; packing still continues while the app is open")
+    }
 
     private lateinit var inputCard: View
     private lateinit var inputName: TextView
@@ -84,6 +90,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PackViewModel.init(applicationContext)
+        requestNotificationPermissionIfNeeded()
         WindowCompat.enableEdgeToEdge(window)
         setContentView(R.layout.activity_main)
         applySystemBarInsets()
@@ -153,6 +161,20 @@ class MainActivity : AppCompatActivity() {
         renderMapping(vm.mapping.value)
         vm.input.value?.let { renderInput(it) }
         renderControls()
+    }
+
+    /**
+     * Android 13+ needs runtime consent before the foreground service can show
+     * its progress notification. Refusal is harmless: the service still runs.
+     */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val granted = ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.POST_NOTIFICATIONS
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     /**
