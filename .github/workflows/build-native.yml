@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'

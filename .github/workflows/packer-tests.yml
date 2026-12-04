@@ -22,7 +22,7 @@ jobs:
     env:
       PSRC: app/src/main/java/com/vmp/packer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Guard tree layout
         run: |

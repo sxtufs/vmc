@@ -31,7 +31,7 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -62,7 +62,7 @@ jobs:
       VMP_KEY_ALIAS: ${{ secrets.VMP_KEY_ALIAS }}
       VMP_KEY_PASSWORD: ${{ secrets.VMP_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Tags give the build its versionName/versionCode.
           fetch-depth: 0
