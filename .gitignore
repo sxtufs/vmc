@@ -13,3 +13,6 @@ gradle-import-*/
 # CI-built native runtime artifacts
 app/src/main/assets/vmp/*.so
 native/libffi/
+
+# Local release signing material
+keystore.properties

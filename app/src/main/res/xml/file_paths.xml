@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Packer.outputDir() writes here; cacheDir is its fallback. -->
+    <external-files-path name="outputs" path="." />
+    <cache-path name="cache_outputs" path="." />
+</paths>

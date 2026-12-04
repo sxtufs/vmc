@@ -309,6 +309,10 @@ object AxmlPatcher {
 
         if (isUtf8) {
             val bytes = replacement.toByteArray(Charsets.UTF_8)
+            // The pool's UTF-8 length fields hold 15 bits; MUTF-8 strings of
+            // 0x8000 units or 0x8000 bytes cannot be represented and would be
+            // written truncated.
+            if (replacement.length >= 0x8000 || bytes.size >= 0x8000) return false
             val utf16LengthBytes = if (replacement.length < 0x80) 1 else 2
             val byteLengthBytes = if (bytes.size < 0x80) 1 else 2
             val needed = utf16LengthBytes + byteLengthBytes + bytes.size + 1
@@ -319,6 +323,7 @@ object AxmlPatcher {
             System.arraycopy(bytes, 0, xml, pos, bytes.size)
             xml[pos + bytes.size] = 0
         } else {
+            if (replacement.length > 0xffff) return false
             val needed = 2 + replacement.length * 2 + 2
             if (needed > end - start) return false
             putU16(xml, start, replacement.length)
@@ -333,6 +338,7 @@ object AxmlPatcher {
     }
 
     private fun writeLen8(xml: ByteArray, off: Int, value: Int): Int {
+        require(value in 0..0x7fff) { "string-pool length $value does not fit 15 bits" }
         return if (value < 0x80) {
             xml[off] = value.toByte()
             1

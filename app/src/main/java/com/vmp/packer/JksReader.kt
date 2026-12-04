@@ -28,6 +28,9 @@ object JksReader {
     private const val TRUSTED_CERT_ENTRY = 2
     private const val DIGEST_SIZE = 20
     private const val MAX_ENTRY_BYTES = 8 * 1024 * 1024
+    // A legitimate keystore is a few KiB; the cap keeps an oversized or
+    // unbounded stream from exhausting the heap before parsing starts.
+    private const val MAX_KEYSTORE_BYTES = 16 * 1024 * 1024
     private const val KEY_PROTECTOR_OID = "1.3.6.1.4.1.42.2.17.1.1"
 
     data class Result(
@@ -38,7 +41,7 @@ object JksReader {
 
     fun load(input: InputStream, alias: String, password: CharArray): Result {
         require(alias.isNotBlank()) { "JKS alias is required" }
-        val bytes = input.use { it.readBytes() }
+        val bytes = input.use { readCapped(it) }
         require(bytes.size > DIGEST_SIZE) { "JKS file is too small" }
 
         val passwordBytes = passwordBytes(password)
@@ -110,6 +113,23 @@ object JksReader {
         }
         require(input.available() == 0) { "Trailing data in JKS file" }
         return found ?: error("JKS alias '$requestedAlias' not found")
+    }
+
+    private fun readCapped(input: InputStream): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(64 * 1024, MAX_KEYSTORE_BYTES))
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > MAX_KEYSTORE_BYTES) {
+                throw IllegalArgumentException(
+                    "JKS file exceeds the $MAX_KEYSTORE_BYTES-byte limit"
+                )
+            }
+            out.write(buffer, 0, n)
+        }
+        buffer.fill(0)
+        return out.toByteArray()
     }
 
     private fun readBytes(input: DataInputStream): ByteArray {

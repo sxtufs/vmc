@@ -36,9 +36,31 @@ if(VMP_OPCODE_TESTS)
                 BUILD_RPATH "${VMP_OPCODE_JNI_RPATHS}")
     endif()
 
+    # The shipped runtime is compiled with VMP_RELEASE_QUIET; run the same suite
+    # against that configuration so release-only paths (bounds checks) are
+    # covered instead of trusting the debug build.
+    add_executable(vmp_opcode_tests_release
+            tests/vmp_opcode_tests.cpp
+            src/vmp_file.cpp
+            src/vmp_ir.cpp
+            src/interpreter.cpp
+            src/interpreter_jni.cpp)
+    target_include_directories(vmp_opcode_tests_release PRIVATE
+            ${JNI_INCLUDE_DIRS}
+            fuzz/shim
+            src)
+    target_compile_options(vmp_opcode_tests_release PRIVATE -g -O2 -fno-omit-frame-pointer)
+    target_compile_definitions(vmp_opcode_tests_release PRIVATE VMP_RELEASE_QUIET)
+    target_link_libraries(vmp_opcode_tests_release PRIVATE ${JNI_LIBRARIES} m pthread)
+    if(VMP_OPCODE_JNI_RPATHS)
+        set_target_properties(vmp_opcode_tests_release PROPERTIES
+                BUILD_RPATH "${VMP_OPCODE_JNI_RPATHS}")
+    endif()
+
     add_custom_target(opcode_tests
             COMMAND $<TARGET_FILE:vmp_opcode_tests>
-            DEPENDS vmp_opcode_tests
+            COMMAND $<TARGET_FILE:vmp_opcode_tests_release>
+            DEPENDS vmp_opcode_tests vmp_opcode_tests_release
             USES_TERMINAL)
     return()
 endif()

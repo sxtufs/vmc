@@ -2784,6 +2784,24 @@ static void testFloatingConversions() {
     }
 }
 
+static void testTruncatedInstructionStream() {
+    // const/16 is two code units; the stream ends right after the opcode, so
+    // the operand read runs past the declared end. The padded buffer must not
+    // turn that into a silent 0xffff operand.
+    MethodSpec truncated{"V", "()V", {0x0013}, 1, 0};
+    const RunResult actual = run(truncated, nullptr, true);
+    const bool internalError = actual.pendingException &&
+            !actual.arithmeticException && !actual.nullPointerException &&
+            !actual.arrayBoundsException;
+    if (internalError) {
+        pass("truncated instruction stream throws InternalError");
+    } else {
+        fail("truncated instruction stream throws InternalError",
+             actual.pendingException ? "wrong exception class" :
+             "truncated operand was executed without an error");
+    }
+}
+
 static bool startJvm() {
     JavaVMInitArgs args{};
     args.version = JNI_VERSION_1_8;
@@ -2819,6 +2837,7 @@ int main() {
     testReturnOpcodes();
     testInvocationOpcodes();
     testFloatingConversions();
+    testTruncatedInstructionStream();
 
     printf("\nVMP Opcode Tests\n================\n\nPassed:  %d\nFailed:  %d\nSkipped: %d\nTotal:   %d\n",
            passed, failed, skipped, passed + failed + skipped);

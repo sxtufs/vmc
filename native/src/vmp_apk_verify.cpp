@@ -15,7 +15,11 @@ namespace {
 
 static const uint32_t V2_BLOCK_ID = 0x7109871aU;
 static const uint32_t V3_BLOCK_ID = 0xf05368c0U;
-static const uint32_t V31_BLOCK_ID = 0x1b54e549U;
+/* AOSP/apksig v3.1 block id. 0x1b54e549 is the older value this project
+ * shipped; both are treated as v3.1 so a rotated APK cannot slip past the
+ * rotation check while Android verifies a different block. */
+static const uint32_t V31_BLOCK_ID = 0x1b93ad61U;
+static const uint32_t V31_BLOCK_ID_LEGACY = 0x1b54e549U;
 static const size_t APK_CHUNK = 1u << 20;
 static const uint64_t MAX_APK = 1024ull * 1024ull * 1024ull;
 static const uint64_t MAX_BLOCK = 64ull * 1024ull * 1024ull;
@@ -606,6 +610,10 @@ bool vmpVerifyApkSignature(JNIEnv *env, jobject ctx, uint8_t certDigest[32],
     int v3Status = findPair(layout.signingBlock, V3_BLOCK_ID, &v3, &v3Len);
     int v2Status = findPair(layout.signingBlock, V2_BLOCK_ID, &v2, &v2Len);
     int v31Status = findPair(layout.signingBlock, V31_BLOCK_ID, &v31, &v31Len);
+    /* Accept the legacy id too: a rotated APK must be refused regardless of
+     * which v3.1 block id its signer emitted. */
+    if (v31Status == 0)
+        v31Status = findPair(layout.signingBlock, V31_BLOCK_ID_LEGACY, &v31, &v31Len);
     if (v3Status < 0 || v2Status < 0 || v31Status < 0) {
         close(layout.fd); *reason = 6; return false;
     }

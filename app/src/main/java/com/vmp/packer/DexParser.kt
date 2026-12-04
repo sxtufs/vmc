@@ -228,39 +228,50 @@ class DexParser(
     }
 
     private fun decodeUtf8(start: Int, end: Int): String {
-        val bytes = ByteArray(end - start)
-        for (i in start until end) bytes[i - start] = dex[i]
-        val out = StringBuilder()
-        var i = 0
-        while (i < bytes.size) {
-            val b = bytes[i].toInt() and 0xff
-            if (b < 0x80) {
-                if (b == 0) {
-                    out.append('\u0000')
-                } else {
-                    out.append(b.toChar())
+        val out = StringBuilder(end - start)
+        var i = start
+        while (i < end) {
+            val b = dex[i].toInt() and 0xff
+            when {
+                b == 0 || b >= 0xf0 -> {
+                    // Raw NUL never appears (it terminates the string) and
+                    // MUTF-8 has no 4-byte form.
+                    out.append('\uFFFD')
+                    i++
                 }
-                i++
-            } else if (b and 0xe0 == 0xc0) {
-                if (i + 2 > bytes.size) { out.append('\uFFFD'); break }
-                val c = ((b and 0x1f) shl 6) or (bytes[i + 1].toInt() and 0x3f)
-                out.append(c.toChar())
-                i += 2
-            } else if (b and 0xf0 == 0xe0) {
-                if (i + 3 > bytes.size) { out.append('\uFFFD'); break }
-                val c = ((b and 0x0f) shl 12) or
-                        ((bytes[i + 1].toInt() and 0x3f) shl 6) or
-                        (bytes[i + 2].toInt() and 0x3f)
-                out.append(c.toChar())
-                i += 3
-            } else {
-                if (i + 4 > bytes.size) { out.append('\uFFFD'); break }
-                val c = ((b and 0x07) shl 18) or
-                        ((bytes[i + 1].toInt() and 0x3f) shl 12) or
-                        ((bytes[i + 2].toInt() and 0x3f) shl 6) or
-                        (bytes[i + 3].toInt() and 0x3f)
-                out.appendCodePoint(c)
-                i += 4
+                b < 0x80 -> {
+                    out.append(b.toChar())
+                    i++
+                }
+                b and 0xe0 == 0xc0 -> {
+                    val c1 = if (i + 1 < end) dex[i + 1].toInt() and 0xff else -1
+                    if (c1 and 0xc0 != 0x80) {
+                        out.append('\uFFFD')
+                        i++
+                    } else {
+                        val c = ((b and 0x1f) shl 6) or (c1 and 0x3f)
+                        if (c < 0x80 && c != 0) out.append('\uFFFD') else out.append(c.toChar())
+                        i += 2
+                    }
+                }
+                b and 0xf0 == 0xe0 -> {
+                    val c1 = if (i + 1 < end) dex[i + 1].toInt() and 0xff else -1
+                    val c2 = if (i + 2 < end) dex[i + 2].toInt() and 0xff else -1
+                    if (c1 and 0xc0 != 0x80 || c2 and 0xc0 != 0x80) {
+                        out.append('\uFFFD')
+                        i++
+                    } else {
+                        val c = ((b and 0x0f) shl 12) or
+                                ((c1 and 0x3f) shl 6) or
+                                (c2 and 0x3f)
+                        if (c < 0x800) out.append('\uFFFD') else out.append(c.toChar())
+                        i += 3
+                    }
+                }
+                else -> {
+                    out.append('\uFFFD')
+                    i++
+                }
             }
         }
         return out.toString()

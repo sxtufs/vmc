@@ -240,15 +240,21 @@ static bool parseSigBlock(const uint8_t *base, size_t size,
         if (visited == 0) { dbg[1] = w0; dbg[2] = id; }
         if (visited == 1) { dbg[3] = w0; dbg[4] = id; }
         visited++;
+        /* Two ids are accepted for v3.1: the AOSP/apksig block id and the
+         * older value this project shipped. Missing a real v3.1 block would
+         * let the runtime verify a different signature block than Android
+         * 13+ does, so recognising both is the safe direction. */
         const int isScheme = (id == 0x7109871au || id == 0xf05368c0u ||
-                              id == 0x1b54e549u);
+                              id == 0x1b93ad61u || id == 0x1b54e549u);
         if (isScheme) {
             if (w0 < 4 || p + 4 + (size_t)w0 > pEnd) { dbg[5] = (uint32_t)p; break; }
             const uint8_t *val = base + p + 8;
             size_t vlen = (size_t)w0 - 4;
             if      (id == 0x7109871au && !v2)  { v2  = val; v2l  = vlen; }
             else if (id == 0xf05368c0u && !v3)  { v3  = val; v3l  = vlen; }
-            else if (id == 0x1b54e549u && !v31) { v31 = val; v31l = vlen; }
+            else if ((id == 0x1b93ad61u || id == 0x1b54e549u) && !v31) {
+                v31 = val; v31l = vlen;
+            }
             p += 4 + (size_t)w0;
             continue;
         }

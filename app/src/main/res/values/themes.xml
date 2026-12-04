@@ -10,12 +10,14 @@
     </style>
 
     <!-- Custom toolbar replaces the framework ActionBar. -->
-    <style name="Theme.VMPacker.NoActionBar" parent="Theme.VMPacker">
+    <style name="Theme.VMPacker.NoActionBar.Base" parent="Theme.VMPacker">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:statusBarColor">@android:color/white</item>
         <item name="android:navigationBarColor">@android:color/white</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
     </style>
+
+    <!-- values-v27 adds android:windowLightNavigationBar, which needs API 27. -->
+    <style name="Theme.VMPacker.NoActionBar" parent="Theme.VMPacker.NoActionBar.Base" />
 </resources>

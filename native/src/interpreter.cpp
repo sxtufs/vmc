@@ -16,9 +16,6 @@ typedef uint64_t Reg;
 
 namespace {
 
-#ifdef VMP_RELEASE_QUIET
-inline uint16_t fetch16(const uint16_t *insns, int pc) { return insns[pc]; }
-#else
 static thread_local const uint16_t *g_insnReadBase = nullptr;
 static thread_local const uint16_t *g_insnReadEnd = nullptr;
 static thread_local bool g_insnReadPast = false;
@@ -54,7 +51,6 @@ inline uint16_t fetch16(const uint16_t *insns, int pc) {
     }
     return insns[pc];
 }
-#endif
 
 inline int32_t vI(const Reg *v, int r) { return (int32_t)(uint32_t)v[r]; }
 inline int64_t vJ(const Reg *v, int r) { return (int64_t)v[r]; }
@@ -1098,9 +1094,7 @@ VmResult vmInterpret(JNIEnv *env, jobject self, VmpFile *file,
     std::vector<uint16_t> insnsPad(insnsUnits + 8u, 0xffff);
     memcpy(insnsPad.data(), insns, insnsUnits * 2u);
     insns = insnsPad.data();
-#ifndef VMP_RELEASE_QUIET
     InsnReadScope insnRead(insns, insnsUnits);
-#endif
 
     uint64_t *regs64 = new uint64_t[(size_t)m->regs + 4];
     memset(regs64, 0, sizeof(uint64_t) * ((size_t)m->regs + 4));
@@ -1235,22 +1229,26 @@ VmResult vmInterpret(JNIEnv *env, jobject self, VmpFile *file,
     int pendingResultReg = -1;
     int lastResultMethodId = -1;
 
+    // Operand reads past the declared stream are detected in every build: the
+    // padded buffer only prevents a memory fault, so a silent 0xffff operand
+    // would otherwise be executed as method data in release builds.
+    auto instructionStreamTruncated = [&](int atPc) {
+        if (!g_insnReadPast) return false;
+        g_insnReadPast = false;
+        dumpVmState("operand read past the end of the method's stream");
+        const char *tCls = file->getMethodClass(m->method_id_idx);
+        const char *tNm = file->getMethodName(m->method_id_idx);
+        LOGE("vm-truncated: %s.%s read past pc=%d (insns_size=%d)",
+             tCls ? tCls : "?", tNm ? tNm : "?", atPc, m->insns_size);
+        throwJava(env, "java/lang/InternalError",
+                  "Internal error: instruction stream truncated");
+        done = true;
+        result.exception = true;
+        return true;
+    };
+
     while (!done && !hasPendingException(env) && pc >= 0 && pc < m->insns_size) {
-#ifndef VMP_RELEASE_QUIET
-        if (g_insnReadPast) {
-            g_insnReadPast = false;
-            dumpVmState("operand read past the end of the method's stream");
-            const char *tCls = file->getMethodClass(m->method_id_idx);
-            const char *tNm = file->getMethodName(m->method_id_idx);
-            LOGE("vm-truncated: %s.%s read past pc=%d (insns_size=%d)",
-                 tCls ? tCls : "?", tNm ? tNm : "?", pc, m->insns_size);
-            throwJava(env, "java/lang/InternalError",
-                      "Internal error: instruction stream truncated");
-            done = true;
-            result.exception = true;
-            break;
-        }
-#endif
+        if (instructionStreamTruncated(pc)) break;
         uint16_t code = fetch16(insns, pc);
         uint8_t op = code & 0xff;
         int next = pc + 1;
@@ -2498,6 +2496,10 @@ VmResult vmInterpret(JNIEnv *env, jobject self, VmpFile *file,
         } else {
             pc = next;
         }
+    }
+
+    if (!done && !hasPendingException(env)) {
+        instructionStreamTruncated(pc);
     }
 
     if (!done && !hasPendingException(env)) {

@@ -10,6 +10,8 @@ on:
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
+      - "gradlew"
+      - "gradle/wrapper/**"
       - ".github/workflows/build-apk.yml"
   push:
     branches: [main]
@@ -18,13 +20,22 @@ on:
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
+      - "gradlew"
+      - "gradle/wrapper/**"
       - ".github/workflows/build-apk.yml"
 
+permissions:
+  contents: read
+
 jobs:
-  apk:
+  verify:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gradle/actions/wrapper-validation@v3
 
       - uses: actions/setup-java@v5
         with:
@@ -39,13 +50,49 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
 
       - uses: gradle/actions/setup-gradle@v3
+
+      - name: Unit tests and lint
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      VMP_KEYSTORE_BASE64: ${{ secrets.VMP_KEYSTORE_BASE64 }}
+      VMP_KEYSTORE_PASSWORD: ${{ secrets.VMP_KEYSTORE_PASSWORD }}
+      VMP_KEY_ALIAS: ${{ secrets.VMP_KEY_ALIAS }}
+      VMP_KEY_PASSWORD: ${{ secrets.VMP_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          gradle-version: '9.6.1'
+          # Tags give the build its versionName/versionCode.
+          fetch-depth: 0
+
+      - uses: gradle/actions/wrapper-validation@v3
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install current Android SDK platform/build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Unpack release keystore
+        if: env.VMP_KEYSTORE_BASE64 != ''
+        run: |
+          printf '%s' "$VMP_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "VMP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: assembleRelease
-        run: gradle --no-daemon assembleRelease
+        run: ./gradlew --no-daemon --build-cache assembleRelease
 
-      - name: Upload unsigned APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: vmpacker-unsigned

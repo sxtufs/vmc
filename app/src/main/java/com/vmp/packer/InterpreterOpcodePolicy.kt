@@ -29,8 +29,14 @@ object InterpreterOpcodePolicy {
         "CONST_METHOD_TYPE"
     )
 
-    internal fun isUnsupportedOpcodeName(name: String): Boolean = name in UNSUPPORTED
+    // dexlib2's Opcode.name is the mnemonic ("invoke-custom", "invoke-custom/range"),
+    // not the enum constant, so normalise before comparing against the names above.
+    private fun canonical(name: String): String =
+        name.replace('/', '_').replace('-', '_').uppercase(java.util.Locale.ROOT)
+
+    internal fun isUnsupportedOpcodeName(name: String): Boolean = canonical(name) in UNSUPPORTED
 
     fun firstUnsupported(instructions: Iterable<Instruction>): String? =
-        instructions.firstOrNull { isUnsupportedOpcodeName(it.opcode.name) }?.opcode?.name
+        instructions.firstOrNull { isUnsupportedOpcodeName(it.opcode.name) }
+            ?.let { canonical(it.opcode.name) }
 }

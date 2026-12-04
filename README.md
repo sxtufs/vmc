@@ -55,21 +55,41 @@ The original APK signature is not preserved. VMPacker signs the rebuilt APK with
 ### Requirements
 
 - JDK 17
-- Gradle 9.6.1
 - Android SDK platform 36
 - Android build-tools 36.0.0
 - Android NDK `30.0.16248370`
 - Python 3 and the required native build tools
 
-The repository does not include a Gradle wrapper. The native runtime must be built separately, and its libraries must be placed in `app/src/main/assets/vmp/` before building the application.
+The Gradle wrapper (`./gradlew`, Gradle 9.6.1) is included, so no system Gradle is needed. The native runtime must be built separately, and its libraries must be placed in `app/src/main/assets/vmp/` before building the application.
 
 Build the Android application with:
 
 ```bash
-gradle --no-daemon assembleRelease
+./gradlew --no-daemon assembleRelease
 ```
 
-The resulting APK is unsigned. Refer to the native build scripts and GitHub Actions workflows for the complete build process.
+Run the unit tests and lint with:
+
+```bash
+./gradlew testDebugUnitTest lintDebug
+```
+
+`testDebugUnitTest` covers the JVM-only packer logic (selection policy, naming, ABI preflight, cache keys, opcode exclusions) and needs the Android SDK installed. The resulting APK is unsigned unless release signing is configured (see below). Refer to the native build scripts and GitHub Actions workflows for the complete build process.
+
+### Version and signing
+
+`versionName`/`versionCode` come from the nearest `vX.Y.Z` git tag (`X.Y.Z` → `X*10000 + Y*100 + Z`); with no tag the build reports `1.0.0`.
+
+Release signing is read from environment variables or a gitignored `keystore.properties` at the repository root:
+
+| Environment variable | `keystore.properties` key |
+| --- | --- |
+| `VMP_KEYSTORE_PATH` | `storeFile` |
+| `VMP_KEYSTORE_PASSWORD` | `storePassword` |
+| `VMP_KEY_ALIAS` | `keyAlias` |
+| `VMP_KEY_PASSWORD` | `keyPassword` (defaults to `storePassword`) |
+
+CI sets these from repository secrets; without them the release build still runs and stays unsigned.
 
 ## Limitations
 

@@ -687,20 +687,24 @@ static void vmpDeriveAllKeys(void) {
     g_insnKeyDerived = true;
 }
 
-static uint32_t vmp_crc32(const uint8_t *p, size_t n) {
-    static uint32_t table[256];
-    static bool init = false;
-    if (!init) {
+struct Crc32Table {
+    uint32_t t[256];
+    Crc32Table() {
         for (uint32_t i = 0; i < 256; i++) {
             uint32_t c = i;
             for (int k = 0; k < 8; k++)
                 c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
+            t[i] = c;
         }
-        init = true;
     }
+};
+
+static uint32_t vmp_crc32(const uint8_t *p, size_t n) {
+    /* Function-local static: initialised exactly once under the C++11 guard,
+     * so concurrent container decodes cannot race the table build. */
+    static const Crc32Table table;
     uint32_t c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+    for (size_t i = 0; i < n; i++) c = table.t[(c ^ p[i]) & 0xFF] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
 
