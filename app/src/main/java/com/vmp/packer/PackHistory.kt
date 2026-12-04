@@ -41,27 +41,34 @@ class PackHistory(
         prefs.edit().remove(KEY_ENTRIES).apply()
     }
 
-    private fun encode(entry: Entry): String = listOf(
-        entry.timestamp.toString(),
-        entry.sizeBytes.toString(),
-        escape(entry.name),
-        escape(entry.inputName),
-        escape(entry.path)
-    ).joinToString(FIELD_SEPARATOR)
+    private fun encode(entry: Entry): String {
+        val values = arrayOf(
+            entry.timestamp.toString(),
+            entry.sizeBytes.toString(),
+            escape(entry.name),
+            escape(entry.inputName),
+            escape(entry.path)
+        )
+        require(values.size == Field.entries.size) { "encoder and schema disagree" }
+        return values.joinToString(FIELD_SEPARATOR)
+    }
 
     private fun decode(line: String): Entry? {
         val parts = line.split(FIELD_SEPARATOR)
-        if (parts.size != 5) return null
-        val timestamp = parts[0].toLongOrNull() ?: return null
-        val size = parts[1].toLongOrNull() ?: return null
+        if (parts.size != Field.entries.size) return null
+        val timestamp = parts[Field.TIMESTAMP.ordinal].toLongOrNull() ?: return null
+        val size = parts[Field.SIZE.ordinal].toLongOrNull() ?: return null
         return Entry(
-            name = unescape(parts[2]),
-            inputName = unescape(parts[3]),
-            path = unescape(parts[4]),
+            name = unescape(parts[Field.NAME.ordinal]),
+            inputName = unescape(parts[Field.INPUT_NAME.ordinal]),
+            path = unescape(parts[Field.PATH.ordinal]),
             timestamp = timestamp,
             sizeBytes = size
         )
     }
+
+    /** Field order of a stored line; the schema, not a magic count. */
+    private enum class Field { TIMESTAMP, SIZE, NAME, INPUT_NAME, PATH }
 
     companion object {
         const val FILE = "vmp_history"
