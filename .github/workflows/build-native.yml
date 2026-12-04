@@ -466,14 +466,14 @@ jobs:
           ls -la artifacts-debug/
 
       - name: Upload release libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: libVMP-release
           path: native/artifacts-release/
 
       - name: Upload debug library
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: libVMP-debug
