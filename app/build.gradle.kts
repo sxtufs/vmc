@@ -110,7 +110,7 @@ dependencies {
     implementation("com.android.tools.smali:smali-dexlib2:3.0.10")
     implementation("com.google.guava:guava:33.7.1-android")
     implementation("com.android.tools.build:apksig:9.4.1")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
 
     testImplementation("junit:junit:4.13.2")
