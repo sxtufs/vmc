@@ -108,7 +108,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.android.tools.smali:smali-dexlib2:3.0.10")
-    implementation("com.google.guava:guava:33.7.1-android")
+    implementation("com.google.guava:guava:33.8.0-android")
     implementation("com.android.tools.build:apksig:9.4.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
