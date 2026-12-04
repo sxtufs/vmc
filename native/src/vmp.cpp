@@ -71,7 +71,13 @@ static std::vector<VmpFileInstance> g_vmpFiles;
 static thread_local int g_interpDepth = 0;
 static thread_local const VmMethod *g_interpInnermost = nullptr;
 static std::atomic<bool> g_loggedSameMethodReentry{false};
-static const int VMP_MAX_INTERP_DEPTH = 24;
+/* Frames of interpreted call depth allowed per thread. The previous value of
+ * 24 was low enough that legitimate recursion (parsers, tree walks, listener
+ * chains) threw StackOverflowError as soon as most methods were virtualized,
+ * because every such call now runs through vmInterpret instead of ART. 64
+ * still leaves generous native-stack headroom on Android's 1 MiB worker
+ * stacks while covering ordinary recursion. */
+static const int VMP_MAX_INTERP_DEPTH = 64;
 
 bool vmpInterpEnter(void) {
     if (g_interpDepth >= VMP_MAX_INTERP_DEPTH) return false;

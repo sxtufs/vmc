@@ -28,8 +28,8 @@ Not every method is eligible for virtualization. Some methods remain ordinary AR
 | Feature | Support |
 | --- | --- |
 | APK input | Supported, subject to compatibility requirements |
-| Android App Bundle (`.aab`) | Not supported |
-| Split APK sets (`.apks`) | Not supported |
+| Android App Bundle (`.aab`) | Supported: the base module is rebuilt into an installable APK; feature modules are re-signed but not virtualized |
+| Split APK sets (`.apks`, `.xapk`, `.apkm`) | Supported: base APK packed, config splits re-signed, output is a `.apks` zip |
 | R8/ProGuard mapping | Supported |
 | Minimum Android API | 26 |
 | Native ABIs | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` |

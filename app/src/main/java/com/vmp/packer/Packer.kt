@@ -43,12 +43,19 @@ object Packer {
         }
 
         val cacheDir = File(ctx.cacheDir, "vmpack").apply { mkdirs() }
-        val input = File(cacheDir, "input.apk")
+        val picked = File(cacheDir, "input.apk")
         ctx.contentResolver.openInputStream(inputUri)?.use { inputStream ->
-            FileOutputStream(input).use {
+            FileOutputStream(picked).use {
                 ApkUtil.copyLimited(inputStream, it, MAX_APK_BYTES)
             }
         } ?: error("Cannot open input APK")
+        val container = InputContainer.resolve(picked, cacheDir) { log(onLog, it) }
+        val splitSet = container as? InputContainer.Resolved.SplitSet
+        val input = container.base
+        if (splitSet != null) {
+            log(onLog, "Split set input: packing base ${splitSet.baseEntryName}, " +
+                    "re-signing ${splitSet.splits.size} config split(s) with the same identity")
+        }
         log(onLog, "Input APK: ${input.absolutePath} (${input.length()} bytes)")
         if (mapping != null) {
             log(onLog, "Mapping: ${mapping.classCount} classes, fingerprint=${mapping.fingerprint.take(12)}")
@@ -275,7 +282,27 @@ object Packer {
             val parser = try {
                 DexParser(dexBytes[i], policy, skips)
             } catch (t: Throwable) {
-                error("${dexNames[i]} cannot be safely parsed: ${t.message}")
+                // classes.dex and the loader dex carry the startup hook: a dex
+                // that cannot be parsed there must abort, because the app would
+                // never reach initVM. Any other dex is left untouched, which
+                // keeps that dex's methods on ART instead of failing the pack.
+                if (i == 0 || isLoaderDex) {
+                    error("${dexNames[i]} cannot be safely parsed: ${t.message}")
+                }
+                log(onLog, "  WARNING: ${dexNames[i]} cannot be parsed " +
+                        "(${t.javaClass.simpleName}: ${t.message}); " +
+                        "passing it through unvirtualized")
+                val vmc = emptyVmcContainer()
+                vmcs.add(vmc)
+                totalVmcBytes += vmc.size
+                newDexes.add(dexBytes[i])
+                dexPlans.add(DexPlan(
+                    name = dexNames[i], inputBytes = dexBytes[i].size,
+                    candidateMethods = 0, virtualizedMethods = 0,
+                    vmcBytes = vmc.size, rewritten = false,
+                    skipReason = "dex could not be parsed; passed through"
+                ))
+                continue
             }
             log(onLog, "  strings=${parser.stringCount()} types=${parser.typeCount()} " +
                     "protos=${parser.protoCount()} methods=${parser.methodCount()} " +
@@ -486,26 +513,75 @@ object Packer {
         val dest = outputDir(ctx, onLog)
         val pkgForName = idPkg
         val rawName = outName?.takeIf { it.isNotBlank() }
-        if (rawName != null && !OutputNamePolicy.isSafeFileName(rawName)) {
-            error("outName must be a safe APK basename: '$rawName'")
+        if (rawName != null) {
+            val ok = if (splitSet != null) OutputNamePolicy.isSafeSetFileName(rawName)
+                     else OutputNamePolicy.isSafeFileName(rawName)
+            val wanted = if (splitSet != null) ".apks set" else "APK"
+            if (!ok) error("outName must be a safe $wanted basename: '$rawName'")
         }
         val finalName = rawName
-            ?: OutputNamePolicy.fromPackage(pkgForName)
-            ?: "protected.apk"
+            ?: (if (splitSet != null) OutputNamePolicy.fromPackageSet(pkgForName)
+                else OutputNamePolicy.fromPackage(pkgForName))
+            ?: (if (splitSet != null) "protected.apks" else "protected.apk")
         val target = File(dest, finalName)
         val outputRoot = dest.canonicalFile
         require(target.canonicalFile.parentFile == outputRoot) {
             "output target must remain inside the app-owned output directory"
         }
         currentCoroutineContext().ensureActive()
-        emit(onEvent, PackEvent(PackPhase.SIGN, message = "Signing APK", plan = finalPlan))
-        ApkSigner.sign(unsigned, target, signer)
+        emit(onEvent, PackEvent(PackPhase.SIGN,
+                message = if (splitSet != null) "Signing split set" else "Signing APK",
+                plan = finalPlan))
+        if (splitSet != null) {
+            signSplitSet(cacheDir, unsigned, splitSet, signer, target) { log(onLog, it) }
+            log(onLog, "SIGNED APK SET: ${target.absolutePath} (${target.length()} bytes)")
+        } else {
+            ApkSigner.sign(unsigned, target, signer)
+            log(onLog, "SIGNED APK: ${target.absolutePath} (${target.length()} bytes)")
+        }
         val out = target
-        log(onLog, "SIGNED APK: ${target.absolutePath} (${target.length()} bytes)")
         emit(onEvent, PackEvent(PackPhase.COMPLETE,
                 message = "Pack complete", plan = finalPlan))
 
         out
+    }
+
+    /**
+     * Every split must carry the same certificate as the base, so the set
+     * installs with `adb install-multiple`. Splits are re-signed as they are:
+     * they hold resources and native libraries, not dex.
+     */
+    private fun signSplitSet(
+        cacheDir: File,
+        packedBase: File,
+        set: InputContainer.Resolved.SplitSet,
+        signer: ApkSigner.Signer,
+        target: File,
+        onLog: (String) -> Unit
+    ) {
+        val stage = File(cacheDir, "set-out").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val signed = ArrayList<Pair<String, File>>(set.splits.size + 1)
+        val baseOut = File(stage, set.baseEntryName)
+        ApkSigner.sign(packedBase, baseOut, signer)
+        signed += set.baseEntryName to baseOut
+        for (split in set.splits) {
+            val out = File(stage, split.name)
+            ApkSigner.sign(split.file, out, signer)
+            onLog("  re-signed split ${split.name} (${out.length()} bytes)")
+            signed += split.name to out
+        }
+        java.util.zip.ZipOutputStream(
+            java.io.BufferedOutputStream(FileOutputStream(target))
+        ).use { zos ->
+            for ((name, file) in signed) {
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                file.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
     }
 
     /** Per-package preview of what pack() would virtualize: the same whitelist,
@@ -539,27 +615,41 @@ object Packer {
         onEvent: ((PackEvent) -> Unit)? = null,
         onLog: (String) -> Unit
     ): ScanResult = withContext(Dispatchers.IO) {
-        var manifestBytes: ByteArray? = null
-        val dexesByName = LinkedHashMap<String, ByteArray>()
+        val staging = File(ctx.cacheDir, "vmpack").apply { mkdirs() }
+        val copied = File(staging, "scan-input.bin")
+        ctx.contentResolver.openInputStream(inputUri)?.use { ins ->
+            copied.outputStream().use { outs -> ApkUtil.copyLimited(ins, outs, MAX_APK_BYTES) }
+        } ?: error("Cannot open input APK")
+        val resolved = InputContainer.resolve(copied, staging) { onLog("scan: $it") }
+        if (resolved is InputContainer.Resolved.SplitSet) {
+            onLog("scan: scanning base ${resolved.baseEntryName} of the split set")
+        }
         val apkCrc = java.util.zip.CRC32()
         val apkSha = java.security.MessageDigest.getInstance("SHA-256")
-        ctx.contentResolver.openInputStream(inputUri)?.use { ins ->
-            val bounded = LimitedInputStream(ins, MAX_APK_BYTES)
-            val hashed = java.security.DigestInputStream(bounded, apkSha)
-            val checked = java.util.zip.CheckedInputStream(hashed, apkCrc)
-            java.util.zip.ZipInputStream(checked.buffered()).use { zis ->
-                var e = zis.nextEntry
-                while (e != null) {
-                    val n = e.name
-                    if (n == "AndroidManifest.xml") {
-                        manifestBytes = ApkUtil.readLimited(zis, MAX_ZIP_ENTRY_BYTES)
-                    } else if (Regex("classes\\d*\\.dex").matches(n)) {
-                        dexesByName[n] = ApkUtil.readLimited(zis, MAX_ZIP_ENTRY_BYTES)
+        java.io.FileInputStream(resolved.base).use { ins ->
+            val checked = java.util.zip.CheckedInputStream(
+                java.security.DigestInputStream(ins, apkSha), apkCrc)
+            checked.use { c ->
+                val buf = ByteArray(64 * 1024)
+                while (c.read(buf) >= 0) Unit
+            }
+        }
+        var manifestBytes: ByteArray? = null
+        val dexesByName = LinkedHashMap<String, ByteArray>()
+        java.util.zip.ZipFile(resolved.base).use { zip ->
+            for (e in zip.entries().toList()) {
+                val n = e.name
+                if (n == "AndroidManifest.xml") {
+                    manifestBytes = zip.getInputStream(e).use {
+                        ApkUtil.readLimited(it, MAX_ZIP_ENTRY_BYTES)
                     }
-                    e = zis.nextEntry
+                } else if (Regex("classes\\d*\\.dex").matches(n)) {
+                    dexesByName[n] = zip.getInputStream(e).use {
+                        ApkUtil.readLimited(it, MAX_ZIP_ENTRY_BYTES)
+                    }
                 }
             }
-        } ?: error("Cannot open input APK")
+        }
         val manifest = manifestBytes ?: error("Input APK has no AndroidManifest.xml")
         val dexes = ArrayList<Pair<String, ByteArray>>()
         var dexIndex = 0

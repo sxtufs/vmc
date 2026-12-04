@@ -40,4 +40,13 @@ class OutputNamePolicyTest {
         assertNull(OutputNamePolicy.fromPackage("   "))
         assertNull(OutputNamePolicy.fromPackage("com/example/app"))
     }
+
+    @Test
+    fun splitSetNamesUseTheSameRules() {
+        assertTrue(OutputNamePolicy.isSafeSetFileName("com.example.app.apks"))
+        assertFalse(OutputNamePolicy.isSafeSetFileName("com.example.app.apk"))
+        assertFalse(OutputNamePolicy.isSafeSetFileName("../set.apks"))
+        assertEquals("com.example.app.apks", OutputNamePolicy.fromPackageSet("com.example.app"))
+        assertNull(OutputNamePolicy.fromPackageSet("com/example/app"))
+    }
 }

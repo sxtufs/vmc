@@ -494,6 +494,7 @@ class MainActivity : AppCompatActivity() {
         pickLauncher.launch(
             arrayOf(
                 "application/vnd.android.package-archive",
+                "application/zip",
                 "application/octet-stream"
             )
         )
@@ -633,18 +634,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun shareOutput(file: File) {
         try {
+            val isSet = file.name.endsWith(".apks", ignoreCase = true)
             val send = Intent(Intent.ACTION_SEND).apply {
-                type = APK_MIME
+                type = if (isSet) "application/zip" else APK_MIME
                 putExtra(Intent.EXTRA_STREAM, contentUriFor(file))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(send, "Share APK"))
+            startActivity(Intent.createChooser(send, if (isSet) "Share APK set" else "Share APK"))
         } catch (t: Exception) {
             log("SHARE FAILED: ${t.message}")
         }
     }
 
     private fun openOutput(file: File) {
+        if (file.name.endsWith(".apks", ignoreCase = true)) {
+            android.widget.Toast.makeText(
+                this,
+                "A packed split set installs with: adb install-multiple *.apk",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         try {
             val view = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUriFor(file), APK_MIME)
