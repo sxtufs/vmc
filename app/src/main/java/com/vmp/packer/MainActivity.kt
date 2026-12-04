@@ -55,6 +55,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var removeJksBtn: TextView
     private lateinit var logView: TextView
     private lateinit var logScroll: android.widget.ScrollView
+    private lateinit var historyCard: View
+    private lateinit var historyList: android.widget.LinearLayout
+    private lateinit var historyClearBtn: TextView
     private lateinit var optionsView: View
     private var renderedLogLength = 0
 
@@ -117,6 +120,10 @@ class MainActivity : AppCompatActivity() {
         scanBtn.isEnabled = false
         logView = findViewById(R.id.log)
         logScroll = findViewById(R.id.logScroll)
+        historyCard = findViewById(R.id.historyCard)
+        historyList = findViewById(R.id.historyList)
+        historyClearBtn = findViewById(R.id.historyClearBtn)
+        historyClearBtn.setOnClickListener { vm.clearHistory() }
 
         optionsView = layoutInflater.inflate(R.layout.dialog_options, null)
         debugSwitch = optionsView.findViewById(R.id.debugSwitch)
@@ -188,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                 launch { vm.op.collect { renderOp(it) } }
                 launch { vm.input.collect { renderInput(it) } }
                 launch { vm.mapping.collect { renderMapping(it) } }
+                launch { vm.history.collect { renderHistory(it) } }
                 launch {
                     vm.scan.collect { outcome ->
                         if (outcome != null) {
@@ -597,6 +605,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderHistory(entries: List<PackHistory.Entry>) {
+        historyCard.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        historyList.removeAllViews()
+        if (entries.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val density = resources.displayMetrics.density
+        val vertical = (8f * density).toInt()
+        for (entry in entries) {
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(0, vertical, 0, vertical)
+                isClickable = true
+                isFocusable = true
+                background = getDrawable(R.drawable.bg_dashed_card)
+            }
+            val name = TextView(this).apply {
+                text = entry.name
+                textSize = 14f
+                setTextColor(getColor(R.color.vmpTextPrimary))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            }
+            val meta = TextView(this).apply {
+                text = listOf(
+                    PackHistory.describeSize(entry.sizeBytes),
+                    PackHistory.describeAge(entry.timestamp, now),
+                    entry.inputName
+                ).filter { it.isNotEmpty() }.joinToString(" · ")
+                textSize = 12f
+                setTextColor(getColor(R.color.vmpTextSecondary))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            row.addView(name)
+            row.addView(meta)
+            row.setOnClickListener {
+                val file = File(entry.path)
+                if (!file.exists()) {
+                    log("That output is no longer in the cache: ${entry.name}")
+                    vm.refreshHistory()
+                } else {
+                    showOutputActions(file, title = "Pack output")
+                }
+            }
+            historyList.addView(row)
+        }
+    }
+
     private fun copyLogToClipboard() {
         val text = logView.text?.toString() ?: return
         if (text.isBlank()) return
@@ -609,10 +665,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showOutputActions(file: File) {
+    private fun showOutputActions(file: File, title: String = "Pack complete") {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
-            .setTitle("Pack complete")
+            .setTitle(title)
             .setMessage(file.name)
             .setPositiveButton("Share") { _, _ -> shareOutput(file) }
             .setNeutralButton("Open") { _, _ -> openOutput(file) }

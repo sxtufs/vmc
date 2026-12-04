@@ -56,7 +56,34 @@ object PackViewModel {
     private lateinit var appContext: Context
 
     fun init(context: Context) {
-        if (!::appContext.isInitialized) appContext = context.applicationContext
+        if (!::appContext.isInitialized) {
+            appContext = context.applicationContext
+            refreshHistory()
+        }
+    }
+
+    val historyStore: PackHistory by lazy {
+        PackHistory(appContext.getSharedPreferences(PackHistory.FILE, Context.MODE_PRIVATE))
+    }
+
+    private val _history = MutableStateFlow<List<PackHistory.Entry>>(emptyList())
+    val history: StateFlow<List<PackHistory.Entry>> = _history.asStateFlow()
+
+    // ---- recent outputs --------------------------------------------------
+
+    /** Reloads the list and drops entries whose cache file is gone. */
+    fun refreshHistory() {
+        val stored = try {
+            historyStore.entries()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        _history.value = stored.filter { File(it.path).exists() }
+    }
+
+    fun clearHistory() {
+        historyStore.clear()
+        _history.value = emptyList()
     }
 
     val settings: PackSettings by lazy {
@@ -327,6 +354,19 @@ object PackViewModel {
                     }
                 }
                 log("Done! Output: ${output.absolutePath}")
+                try {
+                    historyStore.record(
+                        PackHistory.Entry(
+                            name = output.name,
+                            path = output.absolutePath,
+                            inputName = selected.displayName ?: selected.uri.lastPathSegment ?: "",
+                            timestamp = System.currentTimeMillis(),
+                            sizeBytes = output.length()
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+                refreshHistory()
                 _finished.value = output
             } catch (c: CancellationException) {
                 Packer.cleanupCancelledPack(ctx())
