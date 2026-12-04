@@ -82,7 +82,7 @@ jobs:
           fi
           echo "doc-comment nesting: clean across $(find app/src ci -name '*.kt' | wc -l) files"
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
