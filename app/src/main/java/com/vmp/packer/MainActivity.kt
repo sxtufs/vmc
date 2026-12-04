@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
 
         inputCard.setOnClickListener { openPicker() }
         findViewById<TextView>(R.id.copyLogBtn).setOnClickListener { copyLogToClipboard() }
+        findViewById<TextView>(R.id.retryBtn).setOnClickListener { vm.retry() }
         scanBtn.setOnClickListener { vm.scan() }
 
         packBtn.setOnClickListener {
@@ -196,6 +197,7 @@ class MainActivity : AppCompatActivity() {
                 launch { vm.input.collect { renderInput(it) } }
                 launch { vm.mapping.collect { renderMapping(it) } }
                 launch { vm.history.collect { renderHistory(it) } }
+                launch { vm.failure.collect { renderFailure(it) } }
                 launch {
                     vm.scan.collect { outcome ->
                         if (outcome != null) {
@@ -229,6 +231,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderOp(op: PackViewModel.Op) {
         setPackRunning(op == PackViewModel.Op.PACKING)
         renderControls(op)
+        renderFailure(vm.failure.value)
     }
 
     private fun renderControls(op: PackViewModel.Op = vm.op.value) {
@@ -651,6 +654,11 @@ class MainActivity : AppCompatActivity() {
             }
             historyList.addView(row)
         }
+    }
+
+    private fun renderFailure(message: String?) {
+        findViewById<View>(R.id.retryBtn).visibility =
+            if (message != null && vm.op.value == PackViewModel.Op.IDLE) View.VISIBLE else View.GONE
     }
 
     private fun copyLogToClipboard() {

@@ -49,6 +49,16 @@ object PackViewModel {
         data class NeedsPassword(val profile: JksProfileStore.Profile) : StartResult
     }
 
+    /** Everything a pack needs, captured so a failed run can be retried as-is. */
+    class PackRequest(
+        val uri: Uri,
+        val displayName: String?,
+        val debugMode: Boolean,
+        val identityTag: String?,
+        val mapping: ProguardMapping?,
+        val profile: JksProfileStore.Profile?
+    )
+
     const val MAX_MAPPING_BYTES = 64L * 1024L * 1024L
     private const val MAX_FILE_LOG_BYTES = 2L * 1024L * 1024L
     private const val LOG_FILE = "vmc.log"
@@ -110,6 +120,10 @@ object PackViewModel {
     private val _finished = MutableStateFlow<File?>(null)
     val finished: StateFlow<File?> = _finished.asStateFlow()
 
+    /** Message of the last failed pack, or null; drives the Retry affordance. */
+    private val _failure = MutableStateFlow<String?>(null)
+    val failure: StateFlow<String?> = _failure.asStateFlow()
+
     private val _log = MutableStateFlow("")
     val log: StateFlow<String> = _log.asStateFlow()
 
@@ -120,6 +134,7 @@ object PackViewModel {
 
     private var work: Job? = null
     private var inputJob: Job? = null
+    private var lastRequest: PackRequest? = null
 
     private var password: CharArray? = null
     private var classMemoKey = ""
@@ -133,6 +148,7 @@ object PackViewModel {
         work?.cancel()
         work = null
         _op.value = Op.IDLE
+        _failure.value = null
         inputJob?.cancel()
         clearMapping()
         resetClassMemo()
@@ -319,32 +335,78 @@ object PackViewModel {
             log("Mapping is still loading or invalid; clear it or select a valid mapping.txt")
             return StartResult.Refused
         }
-        val runMapping = readyMapping()
-        val runDebug = settings.debugMode
-        val runIdentity = settings.identityTag.takeIf { it.isNotBlank() }
+        val request = PackRequest(
+            uri = selected.uri,
+            displayName = selected.displayName,
+            debugMode = settings.debugMode,
+            identityTag = settings.identityTag.takeIf { it.isNotBlank() },
+            mapping = readyMapping(),
+            profile = profile
+        )
+        lastRequest = request
+        return runPack(request)
+    }
+
+    /** Re-runs the previous pack, provided its inputs are still the ones on screen. */
+    fun retry(): Boolean {
+        val request = lastRequest ?: return false
+        if (_op.value != Op.IDLE) return false
+        val verdict = RetryPolicy.check(
+            requestInput = request.uri.toString(),
+            requestMapping = request.mapping?.fingerprint,
+            currentInput = _input.value?.uri?.toString(),
+            currentMapping = readyMapping()?.fingerprint,
+            needsPassword = request.profile != null,
+            hasPassword = password != null
+        )
+        when (verdict) {
+            RetryPolicy.Verdict.InputChanged -> {
+                log("The input APK changed since that pack; press PACK to start again")
+                _failure.value = null
+                return false
+            }
+            RetryPolicy.Verdict.MappingChanged -> {
+                log("The mapping changed since that pack; press PACK to start again")
+                _failure.value = null
+                return false
+            }
+            RetryPolicy.Verdict.PasswordMissing -> {
+                log("The keystore password is no longer held; press PACK to enter it again")
+                _failure.value = null
+                return false
+            }
+            RetryPolicy.Verdict.Allowed -> Unit
+        }
+        log("Retrying pack")
+        return runPack(request) == StartResult.Started
+    }
+
+    private fun runPack(request: PackRequest): StartResult {
+        val runProfile = request.profile
         val runPassword = password?.copyOf()
+        _failure.value = null
         _op.value = Op.PACKING
         PackService.start(ctx())
         work = scope.launch {
             try {
                 inputJob?.join()
                 val runPackage = settings.lastScanPackage
-                val runExcludes = exclusions.savedFor(runPackage, runMapping?.fingerprint, null)
+                val runExcludes = exclusions.savedFor(runPackage, request.mapping?.fingerprint, null)
                 val output = withContext(Dispatchers.Default) {
-                    val signingSource = if (profile != null) {
+                    val signingSource = if (runProfile != null) {
                         SigningSource.ImportedJks(
-                            profile.file,
-                            profile.alias,
+                            runProfile.file,
+                            runProfile.alias,
                             runPassword ?: error("Custom JKS password is not available")
                         )
                     } else null
                     try {
                         Packer.pack(
-                            ctx(), selected.uri,
-                            debugMode = runDebug,
-                            identityTag = runIdentity,
+                            ctx(), request.uri,
+                            debugMode = request.debugMode,
+                            identityTag = request.identityTag,
                             signingSource = signingSource,
-                            mapping = runMapping,
+                            mapping = request.mapping,
                             excludeLines = runExcludes.toList(),
                             onEvent = ::renderEvent,
                             onLog = ::log
@@ -359,7 +421,8 @@ object PackViewModel {
                         PackHistory.Entry(
                             name = output.name,
                             path = output.absolutePath,
-                            inputName = selected.displayName ?: selected.uri.lastPathSegment ?: "",
+                            inputName = request.displayName
+                                ?: request.uri.lastPathSegment ?: "",
                             timestamp = System.currentTimeMillis(),
                             sizeBytes = output.length()
                         )
@@ -374,6 +437,7 @@ object PackViewModel {
                 throw c
             } catch (t: Exception) {
                 log("ERROR: ${t.message}")
+                _failure.value = t.message ?: "Pack failed"
             } finally {
                 runPassword?.fill('\u0000')
                 work = null
