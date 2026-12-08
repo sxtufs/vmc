@@ -57,10 +57,17 @@ if(VMP_OPCODE_TESTS)
                 BUILD_RPATH "${VMP_OPCODE_JNI_RPATHS}")
     endif()
 
+    add_executable(vmp_gate_tests
+            tests/vmp_gate_tests.cpp
+            src/vmp_gate.cpp)
+    target_include_directories(vmp_gate_tests PRIVATE src)
+    target_compile_options(vmp_gate_tests PRIVATE -g -O1 -Wall -Wextra -Werror)
+
     add_custom_target(opcode_tests
             COMMAND $<TARGET_FILE:vmp_opcode_tests>
             COMMAND $<TARGET_FILE:vmp_opcode_tests_release>
-            DEPENDS vmp_opcode_tests vmp_opcode_tests_release
+            COMMAND $<TARGET_FILE:vmp_gate_tests>
+            DEPENDS vmp_opcode_tests vmp_opcode_tests_release vmp_gate_tests
             USES_TERMINAL)
     return()
 endif()
@@ -118,6 +125,7 @@ set_target_properties(ffi PROPERTIES
 
 add_library(VMP SHARED
         src/vmp.cpp
+        src/vmp_gate.cpp
         src/vmp_file.cpp
         src/interpreter.cpp
         src/interpreter_jni.cpp

@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "miniz.h"
+#include "vmp_gate.h"
 #include "vmp_file.h"
 #include "vmp_sigblock.h"
 #include "vmp_apk_verify.h"
@@ -881,6 +882,44 @@ static int vmpReadTracerPid(void) {
     return atoi(p + 10);
 }
 
+/**
+ * ApplicationInfo.FLAG_DEBUGGABLE. A package shipped with android:debuggable
+ * can be attached to without any exploit, so the gate refuses it. A failure to
+ * read the flag leaves the gate open: refusing on a query error would kill apps
+ * on devices whose PackageManager answers differently.
+ */
+static bool vmpReadDebuggable(JNIEnv *env, jobject ctx) {
+    if (!ctx || env->PushLocalFrame(16) != 0) return false;
+    bool debuggable = false;
+    do {
+        jclass ctxCls = env->GetObjectClass(ctx);
+        if (!ctxCls) break;
+        jmethodID mGetPkg = env->GetMethodID(ctxCls, "getPackageName",
+                                             "()Ljava/lang/String;");
+        jmethodID mGetPM = env->GetMethodID(ctxCls, "getPackageManager",
+                                            "()Landroid/content/pm/PackageManager;");
+        if (!mGetPkg || !mGetPM) { env->ExceptionClear(); break; }
+        jstring pkg = (jstring) env->CallObjectMethod(ctx, mGetPkg);
+        jobject pm = pkg ? env->CallObjectMethod(ctx, mGetPM) : nullptr;
+        if (!pkg || !pm) { env->ExceptionClear(); break; }
+        jclass pmCls = env->GetObjectClass(pm);
+        jmethodID mAppInfo = pmCls
+                ? env->GetMethodID(pmCls, "getApplicationInfo",
+                                   "(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;")
+                : nullptr;
+        if (!mAppInfo) { env->ExceptionClear(); break; }
+        jobject info = env->CallObjectMethod(pm, mAppInfo, pkg, 0);
+        if (!info) { env->ExceptionClear(); break; }
+        jclass infoCls = env->GetObjectClass(info);
+        jfieldID fFlags = infoCls ? env->GetFieldID(infoCls, "flags", "I") : nullptr;
+        if (!fFlags) { env->ExceptionClear(); break; }
+        debuggable = (env->GetIntField(info, fFlags) & 0x2) != 0;
+    } while (false);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return debuggable;
+}
+
 static bool mapsHasAgentTokens(const char *s) {
     return strstr(s, "frida") || strstr(s, "gum-js") ||
            strstr(s, "libgadget") || strstr(s, "linjector") ||
@@ -1121,6 +1160,24 @@ static void vmpInitVMImpl(JNIEnv *env, jclass /*clazz*/,
         initRejected = true;
         vmpThrowInitError(env);
         return;
+    }
+
+    {
+        VmpGateFacts facts = {};
+        facts.signatureOk = true;              /* the pin check above fails closed */
+        facts.debuggable = vmpReadDebuggable(env, ctx);
+        facts.debuggerAttached = vmpReadTracerPid() > 0;
+        facts.hookScore = (vmpMapsHasAgent() ? 1 : 0) + vmpThreadNameHits();
+        VmpGateVerdict verdict = vmpGateEvaluate(facts);
+        if (!verdict.allow()) {
+            LOGDIAG("vmp-init: startup gate refused (%s) debuggable=%d tracer=%d hooks=%d",
+                    vmpGateReasonTag(verdict.reason),
+                    facts.debuggable ? 1 : 0, facts.debuggerAttached ? 1 : 0,
+                    facts.hookScore);
+            initRejected = true;
+            vmpThrowInitError(env);
+            return;
+        }
     }
 
     AAssetManager *mgr = AAssetManager_fromJava(env, assetManager);
