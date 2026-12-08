@@ -13,7 +13,7 @@ VMPacker is an Android APK protection tool that virtualizes eligible DEX methods
 - **Flexible Signing** — Supports generated signing identities, persistent named identities, and custom JKS signing keys.
 - **Multiple ABIs** — Supports `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`.
 - **Authenticated Containers** — Uses compression, cryptographic authentication, and other transformations to protect virtualized method data.
-- **Output Verification** — Reads every finished APK back before reporting success: dex headers, per-dex checksum and signature, container structure, and the native runtime for each ABI.
+- **Output Verification** — Reads every finished APK back before reporting success: dex headers, per-dex checksum and signature, container structure, the native runtime for each ABI, the loader class in the dexes, and the Application the manifest names.
 - **Split and Bundle Input** — Accepts `.apk`, `.apks`/`.xapk`/`.apkm` split sets, and `.aab` bundles, which are converted to a signed APK.
 
 ## How It Works

@@ -3,6 +3,7 @@ package com.vmp.packer
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 
 /**
  * Structural checks on the APK this packer just produced.
@@ -18,7 +19,11 @@ object PackVerify {
     data class Expect(
         val dexCount: Int,
         val assetName: String,
-        val libName: String
+        val libName: String,
+        /** Slash form of the loader class the dexes must define. */
+        val loaderSlash: String,
+        /** True when the manifest was rewritten to name the loader as the Application. */
+        val loaderIsApplication: Boolean
     )
 
     private val DEX_NAME = Regex("^classes\\d*\\.dex$")
@@ -48,6 +53,22 @@ object PackVerify {
                 }
                 for (name in dexes) {
                     checkDex(name, zip.readBytes(name), problems)
+                }
+                val dexBytes = dexes.map { zip.readBytes(it) }
+                if (!definesClass(dexBytes, expect.loaderSlash)) {
+                    problems += "no dex defines the loader class L${expect.loaderSlash};"
+                }
+                if (expect.loaderIsApplication && "AndroidManifest.xml" in names) {
+                    val want = expect.loaderSlash.replace('/', '.')
+                    val named = try {
+                        AxmlPatcher.readTargets(zip.readBytes("AndroidManifest.xml")).applicationClass
+                    } catch (t: Exception) {
+                        problems += "AndroidManifest.xml does not parse: ${t.message}"
+                        null
+                    }
+                    if (named != want) {
+                        problems += "manifest names ${named ?: "no Application"} as the Application, expected $want"
+                    }
                 }
 
                 val assetPath = "assets/${expect.assetName}"
@@ -79,6 +100,20 @@ object PackVerify {
 
     private fun ZipFile.readBytes(name: String): ByteArray =
         getInputStream(getEntry(name)).use { it.readBytes() }
+
+    /** The manifest names the loader, so a dex that does not define it fails every launch. */
+    private fun definesClass(dexes: List<ByteArray>, loaderSlash: String): Boolean {
+        val want = "L$loaderSlash;"
+        for (dex in dexes) {
+            val file = try {
+                DexBackedDexFile(DexVersion.opcodesFor(dex), dex)
+            } catch (t: Exception) {
+                continue
+            }
+            if (file.classes.any { it.type == want }) return true
+        }
+        return false
+    }
 
     private fun checkDex(name: String, dex: ByteArray, problems: MutableList<String>) {
         if (dex.size < DEX_HEADER) {

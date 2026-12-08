@@ -550,7 +550,8 @@ object Packer {
         emit(onEvent, PackEvent(PackPhase.SIGN,
                 message = if (splitSet != null) "Signing split set" else "Signing APK",
                 plan = finalPlan))
-        val expect = PackVerify.Expect(dexNames.size, containerAsset, libName)
+        val expect = PackVerify.Expect(dexNames.size, containerAsset, libName, loaderClassSlash,
+            loaderIsApplication = replacementApplicationName != null)
         if (splitSet != null) {
             signSplitSet(cacheDir, unsigned, splitSet, signer, target, expect) { log(onLog, it) }
             log(onLog, "SIGNED APK SET: ${target.absolutePath} (${target.length()} bytes)")

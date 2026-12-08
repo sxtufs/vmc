@@ -5,6 +5,7 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <application
+        android:name="android.app.Application"
         android:allowBackup="false"
         android:label="VMP probe"
         android:theme="@android:style/Theme.Material.Light">

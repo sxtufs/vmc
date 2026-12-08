@@ -18,6 +18,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 class PackVerifyTest {
@@ -54,6 +55,32 @@ class PackVerifyTest {
         return store.data
     }
 
+    /** A dex that also defines the loader class, as a real pack does. */
+    private fun dexWithLoader(): ByteArray {
+        val pool = DexPool(DexVersion.base)
+        fun intern(type: String) = pool.internClass(
+            ImmutableClassDef(
+                type, AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+                null, null, null, emptyList<ImmutableField>(),
+                listOf(
+                    ImmutableMethod(
+                        type, "run", emptyList(), "V",
+                        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+                        emptySet(), emptySet(),
+                        ImmutableMethodImplementation(
+                            1, listOf(BuilderInstruction10x(Opcode.RETURN_VOID)), null, null
+                        )
+                    )
+                )
+            )
+        )
+        intern(classType)
+        intern("Lcom/error/vm/Loader;")
+        val store = MemoryDataStore()
+        pool.writeTo(store)
+        return store.data
+    }
+
     private fun container(count: Int = 1, payload: Int = 8): ByteArray {
         val header = 12 + 48 * count
         val buf = ByteBuffer.allocate(header + payload * count).order(ByteOrder.LITTLE_ENDIAN)
@@ -85,11 +112,22 @@ class PackVerifyTest {
         return f
     }
 
-    private fun expect(dexCount: Int = 1) = PackVerify.Expect(dexCount, "vmp/c.bin", "vmp")
+    private fun expect(dexCount: Int = 1, loaderIsApplication: Boolean = true) =
+        PackVerify.Expect(dexCount, "vmp/c.bin", "vmp", "com/error/vm/Loader", loaderIsApplication)
+
+    private val fixture = File("src/androidTest/assets/sample.apk")
+
+    /** The fixture's manifest with the loader installed, as the packer would leave it. */
+    private fun patchedManifest(): ByteArray {
+        val raw = ZipFile(fixture).use { zip ->
+            zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use { it.readBytes() }
+        }
+        return AxmlPatcher.patch(raw, "com.error.vm.Loader").bytes
+    }
 
     private fun goodEntries(): MutableMap<String, ByteArray> = mutableMapOf(
-        "AndroidManifest.xml" to byteArrayOf(0x03, 0x00, 0x08, 0x00),
-        "classes.dex" to dex(),
+        "AndroidManifest.xml" to patchedManifest(),
+        "classes.dex" to dexWithLoader(),
         "assets/vmp/c.bin" to container(),
         "lib/arm64-v8a/libvmp.so" to byteArrayOf(0x7f, 0x45, 0x4c, 0x46)
     )
@@ -104,6 +142,24 @@ class PackVerifyTest {
         val entries = goodEntries()
         entries["classes.dex"] = IndyExtractor.extract(entries.getValue("classes.dex")).dex
         assertEquals(emptyList<String>(), PackVerify.check(apk("rewritten.apk", entries), expect()))
+    }
+
+    @Test
+    fun catchesAMissingLoaderClass() {
+        val entries = goodEntries()
+        entries["classes.dex"] = dex()
+        val problems = PackVerify.check(apk("no-loader.apk", entries), expect())
+        assertTrue(problems.toString(), problems.any { it.contains("loader class") })
+    }
+
+    @Test
+    fun catchesAManifestWithoutTheLoader() {
+        val entries = goodEntries()
+        entries["AndroidManifest.xml"] = ZipFile(fixture).use { zip ->
+            zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use { it.readBytes() }
+        }
+        val problems = PackVerify.check(apk("manifest.apk", entries), expect())
+        assertTrue(problems.toString(), problems.any { it.contains("as the Application") })
     }
 
     @Test
