@@ -18,6 +18,12 @@ import com.android.tools.smali.dexlib2.iface.instruction.Instruction
  * temporary workaround for ordinary arithmetic/conversion opcodes. Keep the
  * list shared by DexParser selection and DexRewriter stub generation so both
  * passes make the same method-level decision.
+ *
+ * `INVOKE_CUSTOM*` and `INVOKE_POLYMORPHIC*` are normally lifted out of the
+ * method body first by [IndyExtractor], which moves the instruction into a
+ * same-class static helper; what reaches this policy in that case is the helper
+ * (synthetic, so never virtualized). A method that still carries
+ * `CONST_METHOD_*`, or that the extractor declines, stays native.
  */
 object InterpreterOpcodePolicy {
     private val UNSUPPORTED = setOf(

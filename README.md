@@ -95,7 +95,7 @@ CI sets these from repository secrets; without them the release build still runs
 
 - AAB and split APK processing are not supported.
 - Only methods accepted by the current virtualization policy are processed.
-- Certain DEX opcode families are intentionally excluded from virtualization.
+- Certain DEX opcode families are intentionally excluded from virtualization. `invoke-custom` and `invoke-polymorphic` are lifted into a same-class helper before packing, so the method body around them is still virtualized; methods using `const-method-handle` / `const-method-type` stay native.
 - Missing native runtime libraries cause packing to fail.
 - Backup behavior may remain platform-defined when the input manifest does not explicitly specify `android:allowBackup`.
 - Protection does not prevent all static analysis, dynamic instrumentation, memory inspection, or reverse engineering.

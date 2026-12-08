@@ -279,8 +279,26 @@ object Packer {
             emit(onEvent, PackEvent(PackPhase.DEX,
                     message = "Processing ${dexNames[i]}", current = i + 1, total = dexBytes.size))
             val isLoaderDex = !standaloneApplicationLoader && i == loaderDexIndex
+            // Lift call-site instructions out of method bodies so a method whose
+            // only blocker was invoke-custom / invoke-polymorphic becomes
+            // virtualizable; the helpers stay native in the same class. A failure
+            // here is not fatal: the dex is used unchanged and those methods stay
+            // on ART, which is the previous behaviour.
+            val dexInput = try {
+                val indy = IndyExtractor.extract(dexBytes[i])
+                if (indy.sites > 0) {
+                    log(onLog, "  indy: ${indy.sites} call site(s) lifted to " +
+                            "${indy.helpers} same-class helper(s) in ${indy.classes} class(es)")
+                }
+                indy.dex
+            } catch (t: Throwable) {
+                log(onLog, "  WARNING: call-site extraction failed " +
+                        "(${t.javaClass.simpleName}: ${t.message}); methods using " +
+                        "invoke-custom/invoke-polymorphic stay native")
+                dexBytes[i]
+            }
             val parser = try {
-                DexParser(dexBytes[i], policy, skips)
+                DexParser(dexInput, policy, skips)
             } catch (t: Throwable) {
                 // classes.dex and the loader dex carry the startup hook: a dex
                 // that cannot be parsed there must abort, because the app would
@@ -321,14 +339,14 @@ object Packer {
                 writer.onPermSkip = { log(onLog, "  $it") }
                 if (vkeys.isNotEmpty() && cap >= 4) {
                     writer.insnStarts = try {
-                        InsnPerm.collectStarts(dexBytes[i], vkeys) { parser.insnsSizeOf(it) }
+                        InsnPerm.collectStarts(dexInput, vkeys) { parser.insnsSizeOf(it) }
                     } catch (t: Exception) {
                         log(onLog, "  perm: ${t.javaClass.simpleName}: ${t.message}")
                         null
                     }
                     if (cap >= IrCodec.IR_FUSE_CAP)
                         writer.insnTargets = try {
-                            InsnPerm.collectTargets(dexBytes[i], vkeys) { parser.insnsSizeOf(it) }
+                            InsnPerm.collectTargets(dexInput, vkeys) { parser.insnsSizeOf(it) }
                         } catch (t: Exception) { null }
                 }
                 val vmc = writer.build()
@@ -344,7 +362,7 @@ object Packer {
                 }
 
                 val rewritten = DexRewriter.rewrite(
-                    dexBytes[i], parser, injectLoader = isLoaderDex,
+                    dexInput, parser, injectLoader = isLoaderDex,
                     loaderClass = loaderClassDesc,
                     appClassName = if (!standaloneApplicationLoader && isLoaderDex)
                         appClassDesc else null,
