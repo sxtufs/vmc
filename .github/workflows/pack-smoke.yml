@@ -32,6 +32,14 @@ jobs:
 
       - uses: android-actions/setup-android@v4
 
+      - name: Install the SDK platform/build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      # The instrumentation test packs sample.apk from the assets, and that file
+      # is generated, not tracked (.gitignore: *.apk).
+      - name: Build the smoke fixture APK
+        run: bash ci/fixture/build.sh
+
       - name: Fetch the native runtime
         uses: actions/download-artifact@v4
         with:

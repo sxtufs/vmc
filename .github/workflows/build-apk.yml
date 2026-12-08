@@ -49,6 +49,11 @@ jobs:
       - name: Install current Android SDK platform/build tools
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
 
+      # sample.apk is generated, not tracked (.gitignore: *.apk), and the unit
+      # tests read it: build it from ci/fixture before they run.
+      - name: Build the smoke fixture APK
+        run: bash ci/fixture/build.sh
+
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Unit tests and lint
