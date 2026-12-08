@@ -5,14 +5,21 @@ project(VMP C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Container-parsing units shared by every host-side target (opcode suites, fuzz
+# lane). vmp_file.cpp calls vmpStringDecode in vmp_string_cipher.cpp, so a host
+# target that takes one must take all three; listing them once stops the next
+# added source from breaking only some of the targets.
+set(VMP_CONTAINER_SOURCES
+        src/vmp_file.cpp
+        src/vmp_string_cipher.cpp
+        src/vmp_ir.cpp)
+
 option(VMP_OPCODE_TESTS "Build the host-side native VM opcode tests" OFF)
 if(VMP_OPCODE_TESTS)
     find_package(JNI REQUIRED)
     add_executable(vmp_opcode_tests
             tests/vmp_opcode_tests.cpp
-            src/vmp_file.cpp
-            src/vmp_string_cipher.cpp
-            src/vmp_ir.cpp
+            ${VMP_CONTAINER_SOURCES}
             src/interpreter.cpp
             src/interpreter_jni.cpp)
     target_include_directories(vmp_opcode_tests PRIVATE
@@ -42,9 +49,7 @@ if(VMP_OPCODE_TESTS)
     # covered instead of trusting the debug build.
     add_executable(vmp_opcode_tests_release
             tests/vmp_opcode_tests.cpp
-            src/vmp_file.cpp
-            src/vmp_string_cipher.cpp
-            src/vmp_ir.cpp
+            ${VMP_CONTAINER_SOURCES}
             src/interpreter.cpp
             src/interpreter_jni.cpp)
     target_include_directories(vmp_opcode_tests_release PRIVATE
@@ -85,8 +90,7 @@ endif()
 option(VMP_FUZZ "Build the host container-parser fuzz target" OFF)
 if(VMP_FUZZ)
     add_executable(vmp_fuzz
-            src/vmp_file.cpp
-            src/vmp_ir.cpp
+            ${VMP_CONTAINER_SOURCES}
             fuzz/vmp_fuzz.cpp)
     target_include_directories(vmp_fuzz PRIVATE fuzz/shim src)
     target_compile_definitions(vmp_fuzz PRIVATE VMP_FUZZ_NO_CUSTOM_MAIN)
@@ -97,8 +101,7 @@ if(VMP_FUZZ)
             -fno-sanitize-recover=all)
 
     add_executable(vmp_seeds
-            src/vmp_file.cpp
-            src/vmp_ir.cpp
+            ${VMP_CONTAINER_SOURCES}
             fuzz/vmp_fuzz.cpp)
     target_include_directories(vmp_seeds PRIVATE fuzz/shim src)
     target_compile_options(vmp_seeds PRIVATE -g -O1 -fno-omit-frame-pointer
