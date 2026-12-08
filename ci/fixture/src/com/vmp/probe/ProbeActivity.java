@@ -74,24 +74,28 @@ public class ProbeActivity extends Activity {
     }
 
     static int tableswitch(int key) {
+        int weight;
         switch (key) {
-            case 0: return 3;
-            case 1: return 5;
-            case 2: return 7;
-            case 3: return 11;
-            case 4: return 13;
-            default: return -1;
+            case 0: weight = 2; break;
+            case 1: weight = 3; break;
+            case 2: weight = 5; break;
+            case 3: weight = 7; break;
+            case 4: weight = 11; break;
+            default: weight = 1; break;
         }
+        return key * weight + weight;
     }
 
     static int lookupswitch(int key) {
+        int weight;
         switch (key) {
-            case -1000: return 17;
-            case 7: return 19;
-            case 42: return 23;
-            case 99999: return 29;
-            default: return -2;
+            case -1000: weight = 13; break;
+            case 7: weight = 17; break;
+            case 42: weight = 19; break;
+            case 99999: weight = 23; break;
+            default: weight = 1; break;
         }
+        return key % 97 + weight;
     }
 
     static int guarded(int mode) {

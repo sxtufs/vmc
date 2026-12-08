@@ -131,21 +131,27 @@ class PackLaunchTest {
             return acc
         }
 
-        private fun tableswitch(key: Int): Int = when (key) {
-            0 -> 3
-            1 -> 5
-            2 -> 7
-            3 -> 11
-            4 -> 13
-            else -> -1
+        private fun tableswitch(key: Int): Int {
+            val weight = when (key) {
+                0 -> 2
+                1 -> 3
+                2 -> 5
+                3 -> 7
+                4 -> 11
+                else -> 1
+            }
+            return key * weight + weight
         }
 
-        private fun lookupswitch(key: Int): Int = when (key) {
-            -1000 -> 17
-            7 -> 19
-            42 -> 23
-            99999 -> 29
-            else -> -2
+        private fun lookupswitch(key: Int): Int {
+            val weight = when (key) {
+                -1000 -> 13
+                7 -> 17
+                42 -> 19
+                99999 -> 23
+                else -> 1
+            }
+            return key % 97 + weight
         }
 
         // guarded(0) takes the arithmetic catch, guarded(1) the null catch; both add the finally.
