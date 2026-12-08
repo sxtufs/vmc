@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.vmp.probe.Conformance
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -106,80 +107,12 @@ class PackLaunchTest {
         assertTrue("process not running after launch\n$dump", pid.isNotEmpty())
     }
 
-    /** The probe's own algorithm, evaluated with plain Dalvik semantics. */
+    /**
+     * The probe's own class, running here on ART: the packed app has to agree with
+     * what the platform computes from the very same implementation.
+     */
     private fun expectedLine(): String {
-        val text = banner("probe", 7)
-        return "conformance ${score(11, text)} len ${text.length}"
-    }
-
-    companion object {
-        private fun banner(name: String, count: Int): String {
-            val sb = StringBuilder()
-            for (i in 0 until count) sb.append(name).append('-').append(i).append(';')
-            return sb.toString()
-        }
-
-        private fun branchChain(limit: Int): Int {
-            var acc = 0
-            for (i in 0 until limit) {
-                acc = when (i % 3) {
-                    0 -> acc + i * 2
-                    1 -> acc - i
-                    else -> acc xor i
-                }
-            }
-            return acc
-        }
-
-        private fun tableswitch(key: Int): Int {
-            val weight = when (key) {
-                0 -> 2
-                1 -> 3
-                2 -> 5
-                3 -> 7
-                4 -> 11
-                else -> 1
-            }
-            return key * weight + weight
-        }
-
-        private fun lookupswitch(key: Int): Int {
-            val weight = when (key) {
-                -1000 -> 13
-                7 -> 17
-                42 -> 19
-                99999 -> 23
-                else -> 1
-            }
-            return key % 97 + weight
-        }
-
-        // guarded(0) takes the arithmetic catch, guarded(1) the null catch; both add the finally.
-        private fun guarded(mode: Int): Int = if (mode == 0) 5 else 6
-
-        private fun wide(n: Int): Int {
-            var acc = 1L
-            for (i in 1..n) acc = acc * i + (i * 0.5).toLong()
-            return (acc xor (acc ushr 32)).toInt()
-        }
-
-        private fun arrays(n: Int): Int {
-            var sum = 0
-            for (i in 0 until n) sum += (i * 7) % 5
-            return sum
-        }
-
-        private fun score(seed: Int, text: String): Int {
-            var acc = branchChain(seed)
-            acc = acc * 31 + tableswitch(seed % 5)
-            acc = acc * 31 + lookupswitch(seed * 7)
-            acc = acc * 31 + guarded(0) + guarded(1)
-            acc = acc * 31 + wide(seed)
-            acc = acc * 31 + arrays(seed % 9)
-            acc = acc * 31 + 1
-            acc = acc * 31 + (acc and 0xff) * (acc and 0xff)
-            acc = acc * 31 + text.length
-            return acc
-        }
+        val text = Conformance.bannerFor("probe", 7)
+        return "conformance ${Conformance.score(11, text)} len ${text.length}"
     }
 }

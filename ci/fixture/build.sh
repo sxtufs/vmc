@@ -24,7 +24,8 @@ trap 'rm -rf "$work"' EXIT
 javac --release 11 -nowarn \
   -classpath "$android_jar" \
   -d "$work/classes" \
-  "$here/src/com/vmp/probe/ProbeActivity.java"
+  "$here/src/com/vmp/probe/ProbeActivity.java" \
+  "$root/app/src/androidTest/java/com/vmp/probe/Conformance.java"
 
 "$bt/d8" --min-api 26 --lib "$android_jar" --output "$work" \
   $(find "$work/classes" -name '*.class')
