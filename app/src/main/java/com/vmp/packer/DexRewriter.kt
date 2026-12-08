@@ -3,7 +3,6 @@ package com.vmp.packer
 import java.util.Collections
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.builder.instruction.*
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
@@ -123,7 +122,7 @@ object DexRewriter {
      * signature/frame mismatch before a device rejects the rewritten dex.
      */
     fun verifyIncomingFrames(bytes: ByteArray, label: String) {
-        val file = DexBackedDexFile(Opcodes.forApi(34), bytes)
+        val file = DexBackedDexFile(DexVersion.opcodesFor(bytes), bytes)
         for (classDef in file.classes) {
             for (method in classDef.methods) {
                 val implementation = method.implementation ?: continue
@@ -163,7 +162,7 @@ object DexRewriter {
         val virtualizedKeys = dex.keysWithCode()
         onLog("DexParser found ${virtualizedKeys.size} methods with code")
 
-        val opcodes = Opcodes.forApi(34)
+        val opcodes = DexVersion.opcodesFor(origDex)
         val dexPool = DexPool(opcodes)
 
         val origDexFile: DexFile = DexBackedDexFile(opcodes, origDex)
@@ -438,7 +437,7 @@ object DexRewriter {
         debugMode: Boolean,
         onLog: (String) -> Unit
     ): ByteArray {
-        val opcodes = Opcodes.forApi(34)
+        val opcodes = DexVersion.base
         val dexPool = DexPool(opcodes)
         val initVMRef = ImmutableMethodReference(
             loaderClass, "initVM",

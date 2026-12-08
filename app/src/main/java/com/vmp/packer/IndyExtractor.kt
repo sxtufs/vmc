@@ -3,7 +3,6 @@ package com.vmp.packer
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.HiddenApiRestriction
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction10x
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction11x
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
@@ -86,7 +85,7 @@ object IndyExtractor {
     )
 
     fun extract(dex: ByteArray): Result {
-        val opcodes = Opcodes.forApi(34)
+        val opcodes = DexVersion.opcodesFor(dex)
         val file = DexBackedDexFile(opcodes, dex)
         val pool = DexPool(opcodes)
         var sites = 0
