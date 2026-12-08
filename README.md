@@ -78,6 +78,8 @@ Run the unit tests and lint with:
 
 `testDebugUnitTest` covers the JVM-only packer logic (selection policy, naming, ABI preflight, cache keys, opcode exclusions) and needs the Android SDK installed. The resulting APK is unsigned unless release signing is configured (see below). Refer to the native build scripts and GitHub Actions workflows for the complete build process.
 
+The pack smoke job (`.github/workflows/pack-smoke.yml`) is the only check that runs a pack end to end: it takes the native runtime from the last successful native build, packs `app/src/androidTest/assets/sample.apk` on an x86_64 emulator, installs the result and requires the launched app to keep running. Regenerate that fixture with `ANDROID_HOME=... ./ci/fixture/build.sh` after changing its sources.
+
 ### Version and signing
 
 `versionName`/`versionCode` come from the nearest `vX.Y.Z` git tag (`X.Y.Z` → `X*10000 + Y*100 + Z`); with no tag the build reports `1.0.0`.

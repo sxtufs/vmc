@@ -1,0 +1,66 @@
+# Proves a pack actually runs: packs the fixture, installs it on an emulator and
+# launches it. The native runtime is not in the repo, so this consumes the artifact
+# produced by "Build native libs" and overlays it into the packer's assets.
+name: Pack smoke
+
+on:
+  workflow_run:
+    workflows: ["Build native libs"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      native_run_id:
+        description: Run id of a successful "Build native libs" run
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Fetch the native runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: libVMP-release
+          path: native/artifacts-release
+          run-id: ${{ github.event.workflow_run.id || github.event.inputs.native_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Overlay the runtime into assets
+        run: |
+          set -euo pipefail
+          ls -la native/artifacts-release/
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            src="native/artifacts-release/libVMP-$abi.so"
+            test -f "$src" || { echo "::error::artifact has no $abi runtime"; exit 1; }
+            cp "$src" "app/src/main/assets/vmp/libVMP-$abi.so"
+          done
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger
+
+      - name: Pack, install and launch on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
