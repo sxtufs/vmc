@@ -550,11 +550,14 @@ object Packer {
         emit(onEvent, PackEvent(PackPhase.SIGN,
                 message = if (splitSet != null) "Signing split set" else "Signing APK",
                 plan = finalPlan))
+        val expect = PackVerify.Expect(dexNames.size, containerAsset, libName)
         if (splitSet != null) {
-            signSplitSet(cacheDir, unsigned, splitSet, signer, target) { log(onLog, it) }
+            signSplitSet(cacheDir, unsigned, splitSet, signer, target, expect) { log(onLog, it) }
             log(onLog, "SIGNED APK SET: ${target.absolutePath} (${target.length()} bytes)")
         } else {
             ApkSigner.sign(unsigned, target, signer)
+            PackVerify.require(target, expect, onLog)
+            log(onLog, "VERIFIED APK: ${target.name}")
             log(onLog, "SIGNED APK: ${target.absolutePath} (${target.length()} bytes)")
         }
         val out = target
@@ -575,6 +578,7 @@ object Packer {
         set: InputContainer.Resolved.SplitSet,
         signer: ApkSigner.Signer,
         target: File,
+        expect: PackVerify.Expect,
         onLog: (String) -> Unit
     ) {
         val stage = File(cacheDir, "set-out").apply {
@@ -584,6 +588,8 @@ object Packer {
         val signed = ArrayList<Pair<String, File>>(set.splits.size + 1)
         val baseOut = File(stage, set.baseEntryName)
         ApkSigner.sign(packedBase, baseOut, signer)
+        PackVerify.require(baseOut, expect, onLog)
+        onLog("  VERIFIED base ${set.baseEntryName}")
         signed += set.baseEntryName to baseOut
         for (split in set.splits) {
             val out = File(stage, split.name)

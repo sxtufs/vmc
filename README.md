@@ -12,6 +12,8 @@ VMPacker is an Android APK protection tool that virtualizes eligible DEX methods
 - **Flexible Signing** — Supports generated signing identities, persistent named identities, and custom JKS signing keys.
 - **Multiple ABIs** — Supports `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`.
 - **Authenticated Containers** — Uses compression, cryptographic authentication, and other transformations to protect virtualized method data.
+- **Output Verification** — Reads every finished APK back before reporting success: dex headers, per-dex checksum and signature, container structure, and the native runtime for each ABI.
+- **Split and Bundle Input** — Accepts `.apk`, `.apks`/`.xapk`/`.apkm` split sets, and `.aab` bundles, which are converted to a signed APK.
 
 ## How It Works
 
@@ -93,7 +95,8 @@ CI sets these from repository secrets; without them the release build still runs
 
 ## Limitations
 
-- AAB and split APK processing are not supported.
+- Rewritten dex files keep the version their input carried, so a packed app runs on the same Android releases the unpacked one did; the injected loader class is written at dex 035.
+- Output verification proves the file is structurally what a device expects. It does not install or launch the app.
 - Only methods accepted by the current virtualization policy are processed.
 - Certain DEX opcode families are intentionally excluded from virtualization. `invoke-custom` and `invoke-polymorphic` are lifted into a same-class helper before packing, so the method body around them is still virtualized; methods using `const-method-handle` / `const-method-type` stay native.
 - Missing native runtime libraries cause packing to fail.
