@@ -105,4 +105,25 @@ class SampleFixtureTest {
     fun declaresTheDefaultAbis() {
         assertEquals(AbiPreflight.DEFAULT_ABIS, AbiPreflight.declaredAbis(apk))
     }
+
+    // A workflow_run filter matches the watched workflow's `name:` exactly. Watch a name
+    // that no workflow declares and the smoke job is never triggered at all, silently.
+    @Test
+    fun smokeWatchesAWorkflowThatExists() {
+        val workflows = File("../.github/workflows")
+        val declared = workflows.listFiles { f -> f.extension == "yml" }
+            ?.mapNotNull { Regex("(?m)^name:\\s*(.+)$").find(it.readText()) }
+            ?.map { it.groupValues[1].trim().trim('"', '\'') }
+            ?: emptyList()
+        assertTrue("no workflow names found under .github/workflows", declared.size >= 3)
+
+        val smoke = File(workflows, "pack-smoke.yml")
+        assertTrue("pack-smoke.yml is gone", smoke.isFile)
+        val watched = Regex("workflows:\\s*\\[([^\\]]*)\\]").find(smoke.readText())
+        assertNotNull("pack-smoke.yml has no inline workflow_run name list", watched)
+        for (name in watched!!.groupValues[1].split(',').map { it.trim().trim('"') }) {
+            assertTrue("the smoke watches \"$name\", which no workflow declares: $declared",
+                name in declared)
+        }
+    }
 }
