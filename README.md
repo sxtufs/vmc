@@ -6,6 +6,7 @@ VMPacker is an Android APK protection tool that virtualizes eligible DEX methods
 
 - **DEX Virtualization** — Moves eligible DEX method bodies into virtualized containers and replaces their original implementations with native stubs.
 - **Native Runtime** — Executes virtualized methods through a native interpreter using JNI and libffi.
+- **Enciphered Strings** — The string section stays unreadable even after the container is decrypted; the runtime decodes one string when it is first used, so the table is never present whole.
 - **APK Integrity Verification** — Verifies APK signing data and content digests before initializing the virtual machine.
 - **Startup Gate** — Refuses to start a packed app that is marked debuggable, has a tracer attached, or shows two independent instrumentation indicators; the refusal is generic and says nothing about which check failed.
 - **R8/ProGuard Mapping** — Supports mapping files to resolve original class and method names during method selection and preview.
