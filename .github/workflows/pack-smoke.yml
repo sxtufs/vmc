@@ -59,13 +59,28 @@ jobs:
             cp "$src" "app/src/main/assets/vmp/libVMP-$abi.so"
           done
 
-      - name: Enable KVM
+      # The emulator needs a hardware CPU accelerator and refuses to start without one
+      # ("Software CPU emulation (-accel off) is not supported"), so a host that exposes
+      # no /dev/kvm can only be reported, not worked around.
+      - name: Enable and probe KVM
+        id: kvm
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
-          sudo udevadm trigger
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+          grep -m1 -oE 'vmx|svm' /proc/cpuinfo || echo "cpuinfo: no vmx/svm flag"
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "hardware acceleration: available"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=No KVM on this runner::${RUNNER_NAME} ($(uname -m)) exposes no /dev/kvm, and the emulator will not run on software emulation. The on-device leg did not run, so nothing about the packer was exercised by this job."
+          fi
 
       - name: Pack, install and launch on an emulator
+        if: steps.kvm.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
