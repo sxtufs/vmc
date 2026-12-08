@@ -120,9 +120,16 @@ class VmcWriter(private val dex: DexParser, private val cfg: PackConfig) {
 
     /** Lowest vmp.abi.N token whose runtime can read FEATURE_SPARSE_DESCRIPTORS. */
     const val SPARSE_DESCRIPTORS_CAP = 5
+
+    /** Runtime decodes the string section on first use; older ones see plaintext. */
+    const val FEATURE_ENCRYPTED_STRINGS = 2
+
+    /** Lowest vmp.abi.N token whose runtime can read FEATURE_ENCRYPTED_STRINGS. */
+    const val ENCRYPTED_STRINGS_CAP = 11
   }
 
   private var sparseDesc = false
+  private var encStrings = false
 
   private fun offsetOf(s: String?): Int {
     if (s == null) {
@@ -151,6 +158,7 @@ class VmcWriter(private val dex: DexParser, private val cfg: PackConfig) {
     pruneSkipReason = null
     reachable = computeReachable()
     sparseDesc = reachable != null && runtimeMaxContainerVersion >= SPARSE_DESCRIPTORS_CAP
+    encStrings = runtimeMaxContainerVersion >= ENCRYPTED_STRINGS_CAP
 
     collectStrings()
 
@@ -410,7 +418,10 @@ class VmcWriter(private val dex: DexParser, private val cfg: PackConfig) {
     buf.putInt(0)
     buf.putInt(112)
     buf.putInt(0x12345678)
-    buf.putInt(if (sparseDesc) FEATURE_SPARSE_DESCRIPTORS else 0)
+    buf.putInt(
+      (if (sparseDesc) FEATURE_SPARSE_DESCRIPTORS else 0) or
+        (if (encStrings) FEATURE_ENCRYPTED_STRINGS else 0)
+    )
     buf.putInt(0)
 
     buf.putInt(stringsSize); buf.putInt(stringsOff)
@@ -597,7 +608,8 @@ class VmcWriter(private val dex: DexParser, private val cfg: PackConfig) {
       baos.write(encodeMutf8(s))
       baos.write(0)
     }
-    return baos.toByteArray()
+    val raw = baos.toByteArray()
+    return if (encStrings) StringCipher.encodeSection(raw) else raw
   }
 
   /** Encodes a string as JNI Modified UTF-8 (U+0000 as 0xC0 0x80).

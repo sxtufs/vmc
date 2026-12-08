@@ -1,4 +1,5 @@
 #include "vmp_file.h"
+#include "vmp_string_cipher.h"
 
 #include <android/log.h>
 #include <string.h>
@@ -31,6 +32,7 @@ static const uint32_t SEC_CODE = 68;
 static const uint32_t SEC_DATA = 76;
 
 static const uint32_t FEATURE_SPARSE_DESCRIPTORS = 1;
+static const uint32_t FEATURE_ENCRYPTED_STRINGS = 2;
 
 static inline uint32_t rd_u32(const uint8_t *p) {
     return (uint32_t)p[0] |
@@ -154,6 +156,7 @@ bool VmpFile::open(const uint8_t *data, size_t size) {
 
     features_ = rd_u32(data + 20);
     sparseDesc_ = (features_ & FEATURE_SPARSE_DESCRIPTORS) != 0;
+    encStrings_ = (features_ & FEATURE_ENCRYPTED_STRINGS) != 0;
     if (sparseDesc_) {
         struct DescChk { uint32_t off, sz, stride; const char *name; };
         const DescChk ds[] = {
@@ -385,7 +388,19 @@ bool VmpFile::stringInBounds(uint32_t off) const {
 
 const char *VmpFile::getString(uint32_t offset) const {
     if (!stringInBounds(offset)) return nullptr;
-    return (const char *)(data_ + strings_off_ + (size_t)offset);
+    const uint8_t *raw = data_ + strings_off_ + (size_t)offset;
+    if (!encStrings_) return (const char *)raw;
+
+    std::lock_guard<std::mutex> lock(stringMutex_);
+    auto it = stringCache_.find(offset);
+    if (it != stringCache_.end()) return it->second.c_str();
+
+    const size_t room = (size_t)strings_size_ - (size_t)offset;
+    std::string plain(room + 1, '\0');
+    const size_t len = vmpStringDecode(raw, room, offset, &plain[0]);
+    plain.resize(len);
+    auto inserted = stringCache_.emplace(offset, std::move(plain));
+    return inserted.first->second.c_str();
 }
 
 const uint8_t *VmpFile::descRec(uint32_t secOff, uint32_t secSize,
@@ -440,8 +455,7 @@ const char *VmpFile::getStringById(uint32_t stringId) const {
             const uint32_t key = rd_u32(base + (size_t)mid * 8);
             if (key == stringId) {
                 const uint32_t off = rd_u32(base + (size_t)mid * 8 + 4);
-                if (!stringInBounds(off)) return nullptr;
-                return (const char *)(data_ + strings_off_ + (size_t)off);
+                return getString(off);
             }
             if (key < stringId) lo = mid + 1; else hi = mid;
         }
@@ -450,8 +464,7 @@ const char *VmpFile::getStringById(uint32_t stringId) const {
 
     if ((uint64_t)stringId * 4 + 4 > (uint64_t)strids_size_) return nullptr;
     uint32_t off = rd_u32(data_ + strids_off_ + (size_t)stringId * 4);
-    if (!stringInBounds(off)) return nullptr;
-    return (const char *)(data_ + strings_off_ + (size_t)off);
+    return getString(off);
 }
 
 const char *VmpFile::getTypeDescriptor(uint32_t typeIdx) const {
@@ -699,8 +712,7 @@ jfieldID VmpFile::fieldOf(JNIEnv *env, int fieldIdx, bool isStatic) {
 
     const char *classDesc = getTypeDescriptor(classIdx);
     const char *fieldType = getTypeDescriptor(typeIdx);
-    const char *fieldName = stringInBounds(nameOff)
-        ? (const char *)(data_ + strings_off_ + (size_t)nameOff) : nullptr;
+    const char *fieldName = getString(nameOff);
     if (!fieldType || !fieldName) return nullptr;
 
     std::string jniName;

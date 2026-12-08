@@ -120,6 +120,9 @@ private:
      */
     uint32_t features_ = 0;
     bool sparseDesc_ = false;
+    bool encStrings_ = false;
+    mutable std::mutex stringMutex_;
+    mutable std::unordered_map<uint32_t, std::string> stringCache_;
 
     uint32_t strings_off_ = 0;
     uint32_t strings_size_ = 0;

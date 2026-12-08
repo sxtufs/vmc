@@ -65,6 +65,8 @@ object RuntimeCapabilityProbe {
                         " + v2 fused ops" else "") +
                     (if (r.cap >= IrCodec.IR_FUSE2_CAP)
                         " + v2.1 patterns" else "") +
+                    (if (r.cap >= VmcWriter.ENCRYPTED_STRINGS_CAP)
+                        " + encrypted strings" else "") +
                     " available [checked: ${checked.joinToString()}]"
         r.noToken.isNotEmpty() ->
             "  libVMP capability: UNRECOGNISED libVMP, no vmp.abi.N token in " +

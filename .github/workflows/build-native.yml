@@ -154,7 +154,7 @@ jobs:
           [ "$(grep -cE 'case 0x(9a|ba|e2|a5|c5): x = \(int(32|64)_t\)\(\(uint' src/interpreter.cpp)" -eq 5 ] \
             || e "an int/long ushr form lost its unsigned cast"
 
-          grep -q 'VMP_ABI_TOKEN "vmp.abi.10"' src/vmp_abi.h || e "token is not vmp.abi.10 - CI, packer and header must agree"
+          grep -q 'VMP_ABI_TOKEN "vmp.abi.11"' src/vmp_abi.h || e "token is not vmp.abi.11 - CI, packer and header must agree"
           grep -q 'VMP_ABI_MAX_CONTAINER_VERSION 6u' src/vmp_abi.h || e "runtime no longer parses container version 6"
           grep -q 'VMP_IR_ACCESS_BIT 0x10000000u' src/vmp_ir.h \
             || e "runtime IR access bit moved"
