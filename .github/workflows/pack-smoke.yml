@@ -1,16 +1,17 @@
 # Proves a pack actually runs: packs the fixture, installs it on an emulator and
 # launches it. The native runtime is not in the repo, so this consumes the artifact
-# produced by "Build native libs" and overlays it into the packer's assets.
+# produced by "Build Android Native Library" and overlays it into the packer's assets.
+# The workflow_run filter must match that workflow's `name:` exactly, or this never runs.
 name: Pack smoke
 
 on:
   workflow_run:
-    workflows: ["Build native libs"]
+    workflows: ["Build Android Native Library"]
     types: [completed]
   workflow_dispatch:
     inputs:
       native_run_id:
-        description: Run id of a successful "Build native libs" run
+        description: Run id of a successful "Build Android Native Library" run
         required: true
 
 permissions:
