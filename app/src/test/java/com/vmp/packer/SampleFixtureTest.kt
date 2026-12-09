@@ -118,7 +118,7 @@ class SampleFixtureTest {
         val jobsBlock = ci.readText().substringAfter("\njobs:")
         val jobs = Regex("(?m)^  ([A-Za-z0-9_-]+):").findAll(jobsBlock)
             .map { it.groupValues[1] }.toSet()
-        assertTrue("no jobs parsed out of ${ci.name}: $jobs", jobs.size >= 5)
+        assertTrue("no jobs parsed out of ${ci.name}: $jobs", jobs.size >= 4)
 
         val needs = Regex("needs:\\s*(\\[[^\\]]*\\]|[A-Za-z0-9_-]+)").findAll(jobsBlock)
         var seen = 0
@@ -129,6 +129,6 @@ class SampleFixtureTest {
                     jobs.firstOrNull { it == id })
             }
         }
-        assertTrue("no needs: found in ${ci.name}", seen >= 4)
+        assertTrue("no needs: found in ${ci.name}", seen >= 3)
     }
 }

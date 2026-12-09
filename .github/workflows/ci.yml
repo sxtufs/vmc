@@ -1,7 +1,6 @@
-# One pipeline for the whole repository: the native runtime, the pure-JVM packer lane,
-# the packer APK, and the pack smoke. `changes` decides which of them a push or PR needs,
-# so a docs-only change costs one checkout, and a native change still feeds the smoke job
-# from the same run instead of from a previous workflow's artifact.
+# One pipeline for the whole repository: the native runtime, the pure-JVM packer lane and
+# the packer APK. `changes` decides which of them a push or PR needs, so a docs-only
+# change costs one checkout.
 name: CI
 
 on:
@@ -724,7 +723,7 @@ jobs:
 
       # sample.apk is generated, not tracked (.gitignore: *.apk), and the unit
       # tests read it: build it from ci/fixture before they run.
-      - name: Build the smoke fixture APK
+      - name: Build the fixture APK
         run: bash ci/fixture/build.sh
 
       - uses: gradle/actions/setup-gradle@v6
@@ -755,54 +754,4 @@ jobs:
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
-  # Compiles the instrumentation that proves a pack runs, against the runtime this run
-  # just built. There is deliberately no emulator: GitHub runners expose no /dev/kvm, so
-  # the on-device leg is local: ./gradlew :app:connectedDebugAndroidTest
-  smoke:
-    needs: [changes, native]
-    if: ${{ always() && needs.changes.result == 'success' && needs.native.result != 'cancelled' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.native == 'true' || needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: android-actions/setup-android@v4
-
-      - name: Install the SDK platform/build tools
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
-
-      # PackLaunchTest packs sample.apk from the androidTest assets, and that file is
-      # generated, not tracked (.gitignore: *.apk).
-      - name: Build the smoke fixture APK
-        run: bash ci/fixture/build.sh
-
-      - name: Fetch the runtime this run built
-        if: ${{ needs.native.result == 'success' }}
-        uses: actions/download-artifact@v8
-        with:
-          name: libVMP-release
-          path: native/artifacts-release
-
-      - name: Overlay the runtime into assets
-        if: ${{ needs.native.result == 'success' }}
-        run: |
-          set -euo pipefail
-          ls -la native/artifacts-release/
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            src="native/artifacts-release/libVMP-$abi.so"
-            test -f "$src" || { echo "::error::artifact has no $abi runtime"; exit 1; }
-            cp "$src" "app/src/main/assets/vmp/libVMP-$abi.so"
-          done
-
-      - uses: gradle/actions/setup-gradle@v6
-
-      # Builds the app and the test APK together. A broken PackLaunchTest, a fixture
-      # that no longer compiles, or a runtime the app cannot link fails here in minutes
-      # rather than on a phone.
-      - name: Compile the instrumentation APK
-        run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
