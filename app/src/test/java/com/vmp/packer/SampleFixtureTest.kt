@@ -106,24 +106,29 @@ class SampleFixtureTest {
         assertEquals(AbiPreflight.DEFAULT_ABIS, AbiPreflight.declaredAbis(apk))
     }
 
-    // A workflow_run filter matches the watched workflow's `name:` exactly. Watch a name
-    // that no workflow declares and the smoke job is never triggered at all, silently.
+    // One pipeline, and every `needs:` names a job that exists. A typo there makes GitHub
+    // skip the dependent job silently instead of failing, which is how a lane goes dark.
     @Test
-    fun smokeWatchesAWorkflowThatExists() {
+    fun ciIsOneWorkflowWithResolvableNeeds() {
         val workflows = File("../.github/workflows")
-        val declared = workflows.listFiles { f -> f.extension == "yml" }
-            ?.mapNotNull { Regex("(?m)^name:\\s*(.+)$").find(it.readText()) }
-            ?.map { it.groupValues[1].trim().trim('"', '\'') }
-            ?: emptyList()
-        assertTrue("no workflow names found under .github/workflows", declared.size >= 3)
+        val files = workflows.listFiles { f -> f.extension == "yml" }.orEmpty()
+        assertEquals("workflows: ${files.map { it.name }}", 1, files.size)
 
-        val smoke = File(workflows, "pack-smoke.yml")
-        assertTrue("pack-smoke.yml is gone", smoke.isFile)
-        val watched = Regex("workflows:\\s*\\[([^\\]]*)\\]").find(smoke.readText())
-        assertNotNull("pack-smoke.yml has no inline workflow_run name list", watched)
-        for (name in watched!!.groupValues[1].split(',').map { it.trim().trim('"') }) {
-            assertTrue("the smoke watches \"$name\", which no workflow declares: $declared",
-                name in declared)
+        val ci = files.single()
+        val jobsBlock = ci.readText().substringAfter("\njobs:")
+        val jobs = Regex("(?m)^  ([A-Za-z0-9_-]+):").findAll(jobsBlock)
+            .map { it.groupValues[1] }.toSet()
+        assertTrue("no jobs parsed out of ${ci.name}: $jobs", jobs.size >= 5)
+
+        val needs = Regex("needs:\\s*(\\[[^\\]]*\\]|[A-Za-z0-9_-]+)").findAll(jobsBlock)
+        var seen = 0
+        for (m in needs) {
+            for (id in m.groupValues[1].trim('[', ']').split(',').map { it.trim() }) {
+                seen++
+                assertNotNull("${ci.name} needs \"$id\", which is not a job: $jobs",
+                    jobs.firstOrNull { it == id })
+            }
         }
+        assertTrue("no needs: found in ${ci.name}", seen >= 4)
     }
 }

@@ -1,22 +1,68 @@
-# Builds and verifies the native runtime for every shipped ABI.
-name: Build Android Native Library
+# One pipeline for the whole repository: the native runtime, the pure-JVM packer lane,
+# the packer APK, and the pack smoke. `changes` decides which of them a push or PR needs,
+# so a docs-only change costs one checkout, and a native change still feeds the smoke job
+# from the same run instead of from a previous workflow's artifact.
+name: CI
 
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths:
-      - "native/**"
-      - ".github/workflows/build-native.yml"
   push:
     branches: [main]
-    paths:
-      - "native/**"
-      - ".github/workflows/build-native.yml"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      # An undecidable diff must not read as "nothing changed": fall back to running
+      # every lane rather than skipping CI silently.
+      native: ${{ steps.filter.outcome == 'failure' && 'true' || steps.filter.outputs.native }}
+      app: ${{ steps.filter.outcome == 'failure' && 'true' || steps.filter.outputs.app }}
+      jvm: ${{ steps.filter.outcome == 'failure' && 'true' || steps.filter.outputs.jvm }}
+      ci: ${{ steps.filter.outcome == 'failure' && 'true' || steps.filter.outputs.ci }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: filter
+        uses: dorny/paths-filter@v4
+        continue-on-error: true
+        with:
+          filters: |
+            ci:
+              - '.github/**'
+            native:
+              - 'native/**'
+            app:
+              - 'app/**'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+              - 'gradlew'
+              - 'gradle/wrapper/**'
+            jvm:
+              - 'app/src/main/java/com/vmp/packer/**'
+              - 'app/build.gradle.kts'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'ci/**'
+
+  # Builds and verifies the native runtime for every shipped ABI.
+  native:
+    needs: changes
+    if: ${{ needs.changes.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.native == 'true' || needs.changes.outputs.ci == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: native
@@ -478,3 +524,285 @@ jobs:
         with:
           name: libVMP-debug
           path: native/artifacts-debug/
+
+  # Compiles and checks the pure-JVM packer sources used by the app.
+  jvm:
+    needs: changes
+    if: ${{ needs.changes.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.jvm == 'true' || needs.changes.outputs.ci == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PSRC: app/src/main/java/com/vmp/packer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Guard tree layout
+        run: |
+          test -f "$PSRC/DexRewriter.kt" && test -f ci/FormatCheck.kt || {
+            echo "::error::need ci/FormatCheck.kt and $PSRC/*.kt at the repo root." >&2
+            exit 1
+          }
+          test ! -e packer || {
+            echo "::error::packer/ is a removed duplicate of the app sources - delete it." >&2
+            exit 1
+          }
+
+      # Kotlin block comments can nest; catch malformed KDoc before compilation.
+      - name: Guard doc-comment nesting
+        run: |
+          cat > /tmp/ktnest.awk <<'AWK'
+          BEGIN { st = 0; depth = 0; bad = 0 }
+          {
+            line = $0; i = 1; n = length(line)
+            while (i <= n) {
+              c2 = substr(line, i, 2)
+              if (st == 0) {
+                if (c2 == "//") { i = n + 1; continue }
+                if (c2 == "/*") { st = 2; depth = 1; i += 2; continue }
+                if (substr(line, i, 1) == "\"") { st = 3; i++; continue }
+                i++
+              } else if (st == 2) {
+                if (c2 == "*/") { depth--; if (depth == 0) st = 0; i += 2; continue }
+                if (c2 == "/*") {
+                  printf "%s:%d: nested /* opens a second block comment\n", FILENAME, FNR
+                  bad = 1; i += 2; continue
+                }
+                i++
+              } else {
+                c = substr(line, i, 1)
+                if (c == "\\") { i += 2; continue }
+                if (c == "\"") st = 0
+                i++
+              }
+            }
+          }
+          END {
+            if (depth > 0) {
+              printf "%s:%d: block comment still open at end of file\n", FILENAME, FNR
+              bad = 1
+            }
+            exit bad
+          }
+          AWK
+          fail=0
+          while IFS= read -r f; do
+            awk -f /tmp/ktnest.awk "$f" || fail=1
+          done < <(find app/src ci -name '*.kt' | sort)
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::a nested /* in a Kotlin doc comment swallows the rest of that file. Reword it - 'native-library entry', not a path glob (see AbiPreflight.declaredAbis)."
+            exit 1
+          fi
+          echo "doc-comment nesting: clean across $(find app/src ci -name '*.kt' | wc -l) files"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install build-tools (d8)
+        run: sdkmanager "build-tools;36.0.0" >/dev/null
+
+      - name: Install kotlinc 2.2.10
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            -o kc.zip https://github.com/JetBrains/kotlin/releases/download/v2.2.10/kotlin-compiler-2.2.10.zip
+          echo "302d1d8e671e5c3207e6ed62ff11fb555462a628e22a1158254dcaaf7e7394bc  kc.zip" \
+            | sha256sum -c -
+          unzip -q kc.zip -d "$HOME"
+          echo "$HOME/kotlinc/bin" >> "$GITHUB_PATH"
+          echo "KOTLIN_LIB=$HOME/kotlinc/lib" >> "$GITHUB_ENV"
+
+      - name: Fetch JVM deps
+        run: |
+          mkdir -p libs
+          g=https://dl.google.com/dl/android/maven2
+          curl --fail --silent --show-error --location --retry 3 \
+            -o libs/dexlib2.jar $g/com/android/tools/smali/smali-dexlib2/3.0.10/smali-dexlib2-3.0.10.jar
+          curl --fail --silent --show-error --location --retry 3 \
+            -o libs/util.jar $g/com/android/tools/smali/smali-util/3.0.10/smali-util-3.0.10.jar
+          curl --fail --silent --show-error --location --retry 3 \
+            -o libs/guava.jar https://repo1.maven.org/maven2/com/google/guava/guava/33.8.0-android/guava-33.8.0-android.jar
+          cat <<'EOF' | sha256sum -c -
+          688dee6a46962a4dd1774b64be926534b0b6504bfd5d5c9f89c0f5af284f50c1  libs/dexlib2.jar
+          cc2ef8349765644e4b15371f2c9f77d69b5412a094a38fe5fd992a124b7322fe  libs/util.jar
+          c88b3bd93382316b00a387b629d2cc2620119e16c46554b07fa14e9aa07f990e  libs/guava.jar
+          EOF
+
+      # Keep the standalone JVM lane on the same library versions as the app.
+      - name: Assert CI jar pins match app/build.gradle.kts
+        run: |
+          G=app/build.gradle.kts
+          W=.github/workflows/ci.yml
+          fail=0
+          gv=$(sed -n 's/.*smali-dexlib2:\([0-9.]*\).*/\1/p' "$G" | head -1)
+          gg=$(sed -n 's/.*guava:\([0-9.]*\).*/\1/p' "$G" | head -1)
+          cv=$(sed -n 's#.*/smali-dexlib2/\([0-9.]*\)/.*#\1#p' "$W" | head -1)
+          uv=$(sed -n 's#.*/smali-util/\([0-9.]*\)/.*#\1#p' "$W" | head -1)
+          cg=$(sed -n 's#.*/guava/\([0-9.]*\)[a-z-]*/.*#\1#p' "$W" | head -1)
+          for pair in "dexlib2 $gv $cv" "util $cv $uv" "guava $gg $cg"; do
+            set -- $pair
+            if [ -n "$2" ] && [ "$2" = "$3" ]; then
+              echo "pin ok: $1 = $2"
+            else
+              echo "DRIFT: $1 = [$2] vs [$3]"; fail=1
+            fi
+          done
+          [ "$fail" = 0 ] || exit 1
+
+      # Android-only and UI code stay out of this JVM-only compilation lane:
+      # named here, plus anything that imports an Android platform class.
+      - name: Compile the pure-JVM half + harness + fixture
+        run: |
+          SRC=""
+          for f in "$PSRC"/*.kt; do
+            case "$(basename "$f")" in
+              Packer.kt|MainActivity.kt|PackViewModel.kt|PackNotification.kt|PackSettings.kt|\
+              PackService.kt|PackHistory.kt|SelfTest.kt|ApkSigner.kt|JksProfileStore.kt|\
+              JksReader.kt|SecretStore.kt|ScanCache.kt|MaxHeightListView.kt|PackagePreviewAdapter.kt)
+                continue ;;
+            esac
+            if grep -qE '^import +(android|androidx)\.' "$f"; then
+              echo "skipping $(basename "$f"): imports an Android class"
+              continue
+            fi
+            SRC="$SRC $f"
+          done
+          echo "compiling:"; for f in $SRC; do echo "  $f"; done
+          kotlinc -classpath "libs/dexlib2.jar:libs/util.jar:libs/guava.jar" \
+            $SRC ci/TestSubject.kt ci/FormatCheck.kt ci/FuzzCheck.kt -d classes
+
+      - name: Dex the fixture
+        run: |
+          mkdir -p dexout
+          "$ANDROID_HOME/build-tools/36.0.0/d8" --release --min-api 24 \
+            --output dexout $(find classes -path 'classes/fixt/*' -name '*.class')
+
+      - name: Format checks
+        run: |
+          java -cp "classes:libs/dexlib2.jar:libs/util.jar:libs/guava.jar:$KOTLIN_LIB/kotlin-stdlib.jar" \
+            FormatCheckKt dexout/classes.dex
+
+      - name: Deterministic DEX/AXML/VMC mutation fuzz
+        run: |
+          java -cp "classes:libs/dexlib2.jar:libs/util.jar:libs/guava.jar:$KOTLIN_LIB/kotlin-stdlib.jar" \
+            FuzzCheckKt dexout/classes.dex
+
+  # Tests and lints the packer, then builds the unsigned release APK.
+  app:
+    needs: changes
+    if: ${{ needs.changes.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VMP_KEYSTORE_BASE64: ${{ secrets.VMP_KEYSTORE_BASE64 }}
+      VMP_KEYSTORE_PASSWORD: ${{ secrets.VMP_KEYSTORE_PASSWORD }}
+      VMP_KEY_ALIAS: ${{ secrets.VMP_KEY_ALIAS }}
+      VMP_KEY_PASSWORD: ${{ secrets.VMP_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tags give the build its versionName/versionCode.
+          fetch-depth: 0
+
+      - uses: gradle/actions/wrapper-validation@v6
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install current Android SDK platform/build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      # sample.apk is generated, not tracked (.gitignore: *.apk), and the unit
+      # tests read it: build it from ci/fixture before they run.
+      - name: Build the smoke fixture APK
+        run: bash ci/fixture/build.sh
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Unit tests and lint
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+
+      - name: Unpack release keystore
+        if: env.VMP_KEYSTORE_BASE64 != ''
+        run: |
+          printf '%s' "$VMP_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "VMP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: assembleRelease
+        run: ./gradlew --no-daemon --build-cache assembleRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: vmpacker-unsigned
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        uses: actions/upload-artifact@v7
+        with:
+          name: vmpacker-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
+  # Compiles the instrumentation that proves a pack runs, against the runtime this run
+  # just built. There is deliberately no emulator: GitHub runners expose no /dev/kvm, so
+  # the on-device leg is local: ./gradlew :app:connectedDebugAndroidTest
+  smoke:
+    needs: [changes, native]
+    if: ${{ always() && needs.changes.result == 'success' && needs.native.result != 'cancelled' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.native == 'true' || needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install the SDK platform/build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      # PackLaunchTest packs sample.apk from the androidTest assets, and that file is
+      # generated, not tracked (.gitignore: *.apk).
+      - name: Build the smoke fixture APK
+        run: bash ci/fixture/build.sh
+
+      - name: Fetch the runtime this run built
+        if: ${{ needs.native.result == 'success' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: libVMP-release
+          path: native/artifacts-release
+
+      - name: Overlay the runtime into assets
+        if: ${{ needs.native.result == 'success' }}
+        run: |
+          set -euo pipefail
+          ls -la native/artifacts-release/
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            src="native/artifacts-release/libVMP-$abi.so"
+            test -f "$src" || { echo "::error::artifact has no $abi runtime"; exit 1; }
+            cp "$src" "app/src/main/assets/vmp/libVMP-$abi.so"
+          done
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Builds the app and the test APK together. A broken PackLaunchTest, a fixture
+      # that no longer compiles, or a runtime the app cannot link fails here in minutes
+      # rather than on a phone.
+      - name: Compile the instrumentation APK
+        run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
