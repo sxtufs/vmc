@@ -11,4 +11,4 @@
 /** Highest VMP2 container version this runtime can parse. */
 #define VMP_ABI_MAX_CONTAINER_VERSION 6u
 
-#endif // VMP_ABI_H
+#endif

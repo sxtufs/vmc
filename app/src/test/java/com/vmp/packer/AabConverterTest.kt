@@ -28,8 +28,6 @@ class AabConverterTest {
     private val protoXml = byteArrayOf(1, 2, 3, 4)
     private val rawBytes = byteArrayOf(9, 8, 7)
 
-    // ---------------------------------------------------------------- protobuf
-
     private fun varint(value: Int): ByteArray {
         val out = ByteArrayOutputStream()
         var v = value
@@ -89,8 +87,6 @@ class AabConverterTest {
         val configValue = pbBytes(2, value)
         return pbBytes(1, pbInt(1, id)) + pbText(2, name) + pbBytes(6, configValue)
     }
-
-    // ------------------------------------------------------------------- zip
 
     private fun zip(name: String, entries: List<Pair<String, ByteArray>>): File {
         val out = File(tmp.root, name)
@@ -158,8 +154,6 @@ class AabConverterTest {
         }
         error("$name has no local header")
     }
-
-    // ----------------------------------------------------------------- tests
 
     @Test
     fun baseModuleIsLaidOutAsAnApk() {

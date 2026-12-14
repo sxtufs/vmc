@@ -20,12 +20,12 @@
  * encoder rejects streams that could contain those opcodes, keeping the marker
  * range disjoint. Fusion changes only the first instruction's opcode; subsequent
  * instructions retain their addresses and normal handlers. */
-#define VMP_FUSE_SETTER 0xfa  /* 22c: unit0 op|A<<8|B<<12, unit1 field */
-#define VMP_FUSE_GETTER 0xfb  /* same operands */
-#define VMP_FUSE_CONST  0xfc  /* 21c: unit0 op|A<<8, unit1 imm16 */
-#define VMP_FUSE_CONSTW 0xfd  /* v2.1: const-wide/16, register pair */
-#define VMP_FUSE_SETINV 0xfe  /* v2.1: iput + invoke + return-void */
-#define VMP_FUSE_IF     0xff  /* v2.1: iget + if-eqz/if-nez */
+#define VMP_FUSE_SETTER 0xfa
+#define VMP_FUSE_GETTER 0xfb
+#define VMP_FUSE_CONST  0xfc
+#define VMP_FUSE_CONSTW 0xfd
+#define VMP_FUSE_SETINV 0xfe
+#define VMP_FUSE_IF     0xff
 /* Capability thresholds for the two marker generations. They mirror
  * IrCodec.IR_FUSE_CAP and IR_FUSE2_CAP. The packer selects patterns and the
  * container capability check gates them; the interpreter dispatches the marker

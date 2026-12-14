@@ -79,8 +79,6 @@ object PackViewModel {
     private val _history = MutableStateFlow<List<PackHistory.Entry>>(emptyList())
     val history: StateFlow<List<PackHistory.Entry>> = _history.asStateFlow()
 
-    // ---- recent outputs --------------------------------------------------
-
     /** Reloads the list and drops entries whose cache file is gone. */
     fun refreshHistory() {
         val stored = try {
@@ -141,8 +139,6 @@ object PackViewModel {
     private var classMemo: Map<String, List<Pair<String, Int>>> = emptyMap()
 
     private fun ctx(): Context = appContext
-
-    // ---- input selection -------------------------------------------------
 
     fun selectInput(uri: Uri) {
         work?.cancel()
@@ -225,8 +221,6 @@ object PackViewModel {
         settings.lastScanPackage = null
     }
 
-    // ---- mapping ---------------------------------------------------------
-
     fun mappingDisplayName(uri: Uri): String =
         uri.lastPathSegment
             ?.substringAfterLast('/')
@@ -271,8 +265,6 @@ object PackViewModel {
 
     private fun readyMapping(): ProguardMapping? = (_mapping.value as? MappingState.Ready)?.mapping
 
-    // ---- scan ------------------------------------------------------------
-
     fun scan(): Boolean {
         val selected = _input.value ?: return false
         if (_op.value != Op.IDLE) return false
@@ -286,8 +278,7 @@ object PackViewModel {
         PackService.start(ctx())
         work = scope.launch {
             try {
-                // The manifest resolver owns lastScanPkg; wait for it before
-                // loading persisted exclusions for this APK.
+                // Wait for manifest resolution before loading package exclusions.
                 inputJob?.join()
                 if (_input.value?.uri != selected.uri) return@launch
                 val runScanExcludes = exclusions.scanExcludesFor(
@@ -323,8 +314,6 @@ object PackViewModel {
     fun scanOutcomeConsumed() {
         _scan.value = null
     }
-
-    // ---- pack ------------------------------------------------------------
 
     fun startPack(): StartResult {
         val selected = _input.value ?: return StartResult.Refused
@@ -455,8 +444,6 @@ object PackViewModel {
         work?.cancel()
     }
 
-    // ---- keystore password ----------------------------------------------
-
     fun setPassword(value: CharArray?) {
         password?.fill('\u0000')
         password = value
@@ -471,8 +458,6 @@ object PackViewModel {
         password?.fill('\u0000')
         password = null
     }
-
-    // ---- class-count preview --------------------------------------------
 
     fun loadClassCounts(
         packagePath: String,
@@ -523,8 +508,6 @@ object PackViewModel {
         classMemo = emptyMap()
         classMemoKey = ""
     }
-
-    // ---- log -------------------------------------------------------------
 
     fun log(message: String) {
         val line = message + "\n"

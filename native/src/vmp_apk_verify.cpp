@@ -595,7 +595,7 @@ static bool verifyScheme(JNIEnv *env, const ApkLayout &layout,
     return true;
 }
 
-} // namespace
+}
 
 bool vmpVerifyApkSignature(JNIEnv *env, jobject ctx, uint8_t certDigest[32],
                            bool *noSigBlock, int *reason) {

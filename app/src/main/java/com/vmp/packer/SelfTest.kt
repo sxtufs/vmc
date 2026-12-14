@@ -4,15 +4,10 @@ import android.content.Context
 import java.io.File
 
 /**
- * In-process structural self-test for the VMC container.
+ * Structural VMC checks run in Debug Mode before an APK is emitted.
  *
- * Runs inside the packer, over its own dex, when Debug Mode is on.
- *
- * The checks are about STRUCTURE, not semantics: header fields, section bounds
- * and non-overlap, string offsets, proto-table walking, code-record size - the
- * invariants that produce a blob the runtime mis-parses.
- *
- * Failures are reported without aborting the pack.
+ * Checks header fields, section bounds and overlap, string offsets, proto-table
+ * walking, and code-record sizes. Failures are logged without aborting the pack.
  */
 object SelfTest {
 

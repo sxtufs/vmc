@@ -12,4 +12,4 @@ void throwJava(JNIEnv *env, const char *klass, const char *msg);
 int findCatchHandler(const uint32_t *tries, int triesSize, int pc,
                     jobject throwable, JNIEnv *env, VmpFile *file);
 
-#endif // VMP_INTERPRETER_JNI_H
+#endif
